@@ -1,239 +1,142 @@
-# process_fd: FD (Field-Distortion) Shear Test
+# `process_fd`: field-distortion shear test
 
-## Purpose
+## Role and preconditions
 
-`process_fd` is the C++ equivalent of the Fortran measurement program. It reads
-per-exposure shear catalogs (`_all.cat`), removes point sources (stars) via
-star-bar fitting, bins sources by field distortion, and recovers the mean shear
-per bin using either a PDF χ² sign test or a jackknife estimator. The output
-(`FD_test_comb.dat`) is used for multiplicative/additive bias calibration.
+`process_fd` is the sixth and final pipeline phase. It consumes the catalog
+list produced by `process_rearr` (or an explicit `fd_expo_list`), applies the
+FD quality and point-source cuts, bins by field distortion, and writes the
+shear-recovery diagnostic `FD_test_comb.dat`.
 
-This is the fifth and final pipeline phase, running after `process_rearr`.
+The phase requires the external-catalog layout (`ext_cat=1`). Configuration
+validation rejects a Standard run that enables FD with `ext_cat=0`; Lite is
+already fixed to the external-catalog path.
 
-## Source Files
+Source of truth:
 
-| File | Role |
+| File | Responsibility |
 |:---|:---|
-| `src/process_fd/process_fd.cpp` | Orchestration |
-| `src/process_fd/ShearCatalogReader.cpp` | Read `_all.cat` catalogs |
-| `src/process_fd/StarCutCalculator.cpp` | Star-bar point-source removal |
-| `src/process_fd/KMeansClusterer.cpp` | Spherical k-means for jackknife regions |
-| `src/process_fd/FDMeasurement.cpp` | Spatial binning + shear recovery |
-| `src/process_fd/QuadraticFitting.cpp` | χ² minimization (quadratic fit) |
-| `include/process_fd/*.hpp` | Headers |
-| `include/process_fd/FDData.hpp` | In-memory data struct (replaces Fortran common blocks) |
-| `config/FDConfig.hpp` | All parameters |
+| `src/process_fd/process_fd.cpp` | orchestration and MPI scheduling |
+| `src/process_fd/ShearCatalogReader.cpp` | exact-width parsing, duplicate sampling, cuts |
+| `src/process_fd/FDMagnitudeSelector.cpp` | runtime magnitude-band selection |
+| `src/process_fd/StarCutCalculator.cpp` | global/per-exposure star-bar fitting |
+| `src/process_fd/KMeansClusterer.cpp` | spherical jackknife regions |
+| `src/process_fd/FDMeasurement.cpp` | binning and shear recovery |
+| `src/process_fd/QuadraticFitting.cpp` | PDF-chi-square quadratic minimum |
+| `include/process_fd/FDData.hpp` | aligned in-memory fields |
+| `config/FDConfig.hpp` | compile-time scientific settings |
 
-## Processing Flow
+## Runtime catalog layout
 
-```
-1. Load & broadcast exposure list
-       │
-2. Read shear catalogs (distributed across MPI ranks)
-       │  ShearCatalogReader::readExposure
-       │  -> parse rows, apply quality cuts, deduplicate, append to FDData
-       ▼
-3. Star-bar point-source removal
-       │  StarCutCalculator (single global or per-exposure)
-       │  -> build size-magnitude histogram
-       │  -> locate stellar locus
-       │  -> compute size cut threshold
-       │  -> remove stars
-       ▼
-4. K-means jackknife region clustering (jackknife modes only)
-       │  KMeansClusterer::runMPI
-       │  -> spherical k-means on RA/Dec -> N_jack cluster centers
-       │  -> assign each source to nearest cluster
-       ▼
-5. Shear recovery (per spatial bin, per component g1/g2)
-       │  FDMeasurement::plotComparison
-       │  -> bin sources by field distortion gf
-       │  -> equal-probability inner binning
-       │  -> χ² sign test (PDF modes) or ratio estimator (SWSE mode)
-       │  -> quadratic fitting for best-fit c and sigma
-       ▼
-6. Write FD_test_comb.dat
+`process_fd` receives the same immutable `CatalogLayout` used by the preceding
+catalog phases. Rows are parsed at exactly `layout.all_columns`; non-finite,
+missing, or extra fields are rejected. The default pass-through schema has 49
+columns:
+
+```text
+18 external + EXPO_NUM + CCD_NUM + 29 Stage-9 payload
 ```
 
-## Data Structure
+With an explicit external projection the total is `external_width + 31`, and
+all external/source positions are resolved from `CatalogLayout`. In the
+default layout, `delta_chi2`, `orth_ext`, and exposure `Chi2` are at zero-based
+positions 46, 47, and 48. Do not restore the former 48-column constants or
+hand-derived offsets.
 
-`FDData` (in `FDData.hpp`) collects all per-source arrays in one struct,
-replacing Fortran common blocks:
+The current reader logs and skips an unreadable listed catalog, and silently
+skips rows that fail exact-width/finite parsing. This is intentionally
+different from the fatal required-input policy inside `process_main`; change
+it only with an explicit pipeline-policy decision.
 
-| Field | Type | Description |
-|:---|:---|:---|
-| `x1, x2` | `vector<float>` | gf1, gf2 (field distortion) |
-| `y1, y2` | `vector<float>` | g1, g2 (galaxy shear) |
-| `de1, de2` | `vector<float>` | de∓h1, de±h1 (response, PDF mode) |
-| `ww` | `vector<float>` | Jackknife weight |
-| `magg, magr, magi` | `vector<float>` | Magnitudes |
-| `sizerel` | `vector<float>` | Relative size |
-| `src_snr` | `vector<float>` | Source SNR |
-| `delta_chi2` | `vector<float>` | Stage 7 normalized PSF-minus-extended residual difference |
-| `orth_ext` | `vector<float>` | Stage 7 PSF-orthogonal extension projection |
-| `rra, ddec` | `vector<float>` | RA, Dec (degrees) |
-| `iexpo` | `vector<int>` | Exposure index (per-exposure mode) |
-| `snrf` | `vector<float>` | SNR_F (per-exposure mode) |
-| `labels` | `vector<int>` | Jackknife region assignment |
-| `ng` | `int` | Source count |
+Before file I/O, `FDMagnitudeSelector` chooses the first available configured
+magnitude in the order **i, z, r, g, y**. The run fails collectively if none
+is present in the effective external schema.
 
-## Statistical Modes
+## Data and processing flow
 
-`FD_STATIC_MODE` (in `FDConfig.hpp`) selects how mean shear (c_best) and
-uncertainty (sigma) are estimated:
+`FDData` stores aligned arrays for:
 
-| Mode | c_best | sigma | Uses jackknife? | Uses k-means? |
-|:---|:---|:---|:---:|:---:|
-| `PDF_SIGMA` (default) | χ² sign test + quadratic fit | from PDF | no | no |
-| `PDF_JACK` | χ² sign test | jackknife | yes | yes |
-| `SWSE_JACK` | SWSE ratio estimator | jackknife | yes | yes |
+- field distortion `x1/x2`, shear `y1/y2`, responses `de1/de2`, and weight
+  `ww`;
+- selected `star_mag`, `sizerel`, source SNR, `delta_chi2`, and `orth_ext`;
+- sky coordinates `rra/ddec`;
+- per-exposure fields `iexpo/snrf` when that mode is active;
+- jackknife `labels` and accepted count `ng`.
 
-**Derived compile-time flags:**
-- `FD_USE_PDF_STATIS` = true for `PDF_SIGMA` or `PDF_JACK`
-- `FD_USE_JACKKNIFE` = true for `PDF_JACK` or `SWSE_JACK`
-- `FD_USE_SWSE_DATA` = true for `SWSE_JACK` only
+The flow is:
 
-## Star-Bar Modes
+1. Load and broadcast the catalog list.
+2. Allocate `nmax_per_core` aligned entries on each rank and read assigned
+   catalogs.
+3. Group measurements by external RA/Dec before scientific cuts; uniformly
+   retain at most `MAX_DUP=5` using reservoir sampling.
+4. Apply geometry, SNR, magnitude, PSF, source, redshift, and FD cuts.
+5. Fit and apply either one global star bar or per-exposure star bars.
+6. In jackknife modes, assign spherical k-means regions.
+7. Recover `g1` and `g2` in each FD bin and write the combined table on rank 0.
 
-`FD_PER_EXPOSURE_STAR_BAR` (in `FDConfig.hpp`) selects point-source removal:
+The chip mask uses the runtime `chipnx/chipny` and a symmetric
+`chip_mask_edge=50`, not fixed DES maxima. `bad_ccds={-1}` is only storage;
+`n_bad_ccds=0` means the current default excludes no CCDs.
 
-| Mode | Description |
-|:---|:---|
-| `false` (default) | Single global star bar (Nto1 / DES style): one `S_cut` for all exposures |
-| `true` | Per-exposure star bar (NtoN / HSC style): one `S_cut` per exposure |
+`delta_chi2` and `orth_ext` are copied into `FDData` for calibration work, but
+the current `StarCutCalculator` does not cut on them. Point-source removal is
+still the size-magnitude star-bar method.
 
-### Star-cut algorithm
+## Estimator modes
 
-1. Build a size-magnitude histogram (`n_size_bins` × `n_mag_bins`)
-2. Locate the stellar locus (peak matching with `peak_match_tol`,
-   `min_concentration`)
-3. Compute the size cut threshold `S_cut`
-4. Per-exposure mode: iterate per exposure with `stage1_snr`, `clip_nsigma`,
-   `init_win_active/fallback`
-5. Apply the cut: remove sources with size < `S_cut`
+`FD_STATIC_MODE` selects one compile-time estimator:
 
-### Stage 7 point-source statistics are calibration inputs
+| Mode | Estimate | Uncertainty | Jackknife/k-means |
+|:---|:---|:---|:---:|
+| `PDF_SIGMA` (default) | PDF chi-square sign test + quadratic fit | fitted PDF curvature | no |
+| `PDF_JACK` | PDF chi-square sign test | jackknife | yes |
+| `SWSE_JACK` | ratio estimator | jackknife | yes |
 
-`ShearCatalogReader` copies `col_delta_chi2` and `col_orth_ext` into `FDData`
-for offline threshold calibration. The current `process_fd` implementation
-does not use either field in `StarCutCalculator` and applies no fixed
-`delta_chi2`/`orth_ext` selection. Point-source removal therefore remains the
-existing star-bar size-magnitude procedure unless a separately calibrated cut
-is deliberately implemented. `gal_size_T` and `psf_size_T` remain present in
-the 48-column input row but are not copied into dedicated `FDData` arrays.
+In PDF modes, each of the `fd_num=21` field-distortion bins uses
+`PDF_BINS=4` approximately equal-probability residual bins. Trial shear is
+searched and the local chi-square curve is fitted quadratically; the minimum
+gives the recovered shear and its curvature gives the analytic error in
+`PDF_SIGMA` mode.
 
-## Spatial Binning
+`FD_PER_EXPOSURE_STAR_BAR=false` (default) fits one global stellar locus.
+Setting it true enables per-exposure star bars and their additional SNR,
+clipping, active-window, and fallback logic.
 
-Sources are binned by field distortion value (gf1 for g1 component, gf2 for g2):
-- `fd_num = 21` spatial bins
-- Range: ±`gf_lim` = ±0.0015
-- Within each spatial bin: `PDF_BINS = 4` equal-probability inner bins
-- Inner bin boundaries are iteratively adjusted for equal source count
+## Important compile-time defaults
 
-## Shear Recovery
+| Parameter | Value | Meaning |
+|:---|:---:|:---|
+| `nmax_per_core` | `20000000` | allocated capacity per MPI rank; exceeding it stops the reader |
+| `fd_num` / `gf_lim` | `21` / `0.0015` | FD bins and symmetric accepted range |
+| `PDF_BINS` / `NMAX` | `4` / `200` | inner bins and fine trial grid |
+| `N_jack` | `50` | jackknife regions |
+| `snrfcut` | `4.0` | minimum Fourier SNR |
+| `starcut` | `20.0` | minimum `star` field accepted by the reader |
+| `chi2_thresh` | `0.01` | global-star-bar exposure-chi-square maximum |
+| `chip_mask_edge` | `50` | pixels removed on every chip edge |
+| `bad_ccds` / `n_bad_ccds` | `{-1}` / `0` | storage and active exclusion count |
 
-### PDF mode (`FD_USE_PDF_STATIS`)
+Other active cuts are defined beside these in `FDConfig.hpp`; consult the
+reader before changing their inequality direction. For example, the current
+source flag is accepted only when it is greater than `flagcut`.
 
-For each spatial bin, for each trial mean shear `c`:
-1. Compute residual: `r_j = y_j - c * de_j`
-2. Bin into equal-probability inner bins
-3. χ² sign test: count positive/negative residuals per inner bin
-4. $\chi^2(c) = \sum_b \frac{(N_+^{(b)} - N_-^{(b)})^2}{2 N^{(b)}}$
+## Output and path resolution
 
-Then minimize:
-1. Coarse interval search over `c`
-2. Fine grid sampling (`NMAX = 200` points)
-3. Quadratic fit: $\chi^2(c) = a_1 c^2 + a_2 c + a_3$
-4. Best-fit: $c_{\text{best}} = -a_2 / (2a_1)$, $\sigma_c = 1/\sqrt{2a_1}$
+Rank 0 writes `FD_test_comb.dat` with one header and 21 data rows:
 
-### Jackknife mode (`FD_USE_JACKKNIFE`)
-
-- K-means clustering: `N_jack = 50` spherical regions
-- Each source assigned to nearest cluster (max dot product on unit sphere)
-- Jackknife: leave one cluster out, recompute, estimate variance
-
-### SWSE mode (`FD_USE_SWSE_DATA`)
-
-- Ratio estimator for `c_best`
-- Jackknife for `sigma`
-
-## Output
-
-`FD_test_comb.dat` (written by rank 0 to the FD output directory):
-
-```
+```text
 Selected_NUM1  g1(FD)  g1(GAL)  sigma1  Selected_NUM2  g2(FD)  g2(GAL)  sigma2
 ```
 
-One row per spatial bin (`fd_num = 21` rows):
-- `Selected_NUM`: source count in the bin
-- `g(FD)`: field-distortion shear (the "known input" proxy)
-- `g(GAL)`: recovered galaxy shear (c_best)
-- `sigma`: uncertainty (sigma_c)
+The `[process]` runtime fields are:
 
-### Output path resolution
-
-| CLI option | Config default | Purpose |
+| Field | Fallback | Meaning |
 |:---|:---|:---|
-| `--fd-output-dir` | `"fdout"` | Output directory name |
-| `--fd-output-base` | `""` | Base directory (empty = dataset root) |
-| `--fd-expo-list` | `""` | Expo-list override (else derived from rearr list) |
+| `fd_expo_list` | empty | explicit input list; otherwise use the rearranged list |
+| `fd_output_directory` | `fdout` | output directory or name |
+| `fd_output_base_directory` | empty | base; empty means dataset root |
 
-If `--fd-output-base` is absolute, use it; otherwise it's the dataset root.
-If `--fd-output-dir` is relative, join to base; if empty, defaults to base.
-
-## Configuration
-
-All parameters in `FDConfig.hpp` (compile-time). See
-[cpp-03c-rearr-fd-parameters.md](cpp-03c-rearr-fd-parameters.md).
-
-### Key parameters
-
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `FD_STATIC_MODE` | `PDF_SIGMA` | Statistical mode |
-| `FD_PER_EXPOSURE_STAR_BAR` | `false` | Star-bar mode |
-| `fd_num` | `21` | Spatial bins |
-| `PDF_BINS` | `4` | Equal-probability inner bins |
-| `gf_lim` | `0.0015` | Spatial bin range |
-| `NMAX` | `200` | Fine grid sampling points |
-| `N_jack` | `50` | Jackknife regions |
-| `nmax_per_core` | `20000000` | Max sources per MPI node |
-| `snrfcut` | `4.0` | Fourier SNR cut |
-| `starcut` | `20.0` | Star size cut |
-| `chi2_thresh` | `0.01` | Exposure chi2 threshold |
-| `bad_ccds[]` | `{2, 31, 53, 61}` | Hard-coded bad CCDs |
-| `chip_xmin/xmax` | `50/1990` | Chip x-edge mask |
-| `chip_ymin/ymax` | `100/3990` | Chip y-edge mask |
-
-## Catalog Column Indices
-
-FD uses absolute 0-based column indices derived from `LensingConfig`:
-
-- External catalog columns (0-17): `col_flags_ft`, `col_flags_fg`,
-  `col_flags_gold`, `col_ext_mash`, `col_cra` (RA), `col_cdec` (Dec),
-  `col_mag_g/r/i/z/y`, `col_zp`
-- `col_ccd` = `EXTCAT_TOTAL_COLUMNS` (18)
-- Per-source columns: `ccd_num_cols * ext_cat + LensingConfig::index`
-  (e.g., `col_g1 = 19 * 1 + 16 = 35`)
-- New Stage 7 morphology columns in the default 48-column schema:
-  `col_galsizeT=43`, `col_psfsizeT=44`, `col_delta_chi2=45`,
-  `col_orth_ext=46`; appended exposure `col_chi2=47`
-
-`FDConfig::ICHI2` is the row count (`48` by default), not the zero-based
-exposure-chi2 index. Compile-time assertions require `delta_chi2` to follow
-`psf_size_T`, `orth_ext` to follow `delta_chi2`, and `Chi2` to end the row.
-
-## Relationship to the Fortran Measurement Program
-
-`process_fd` is the C++ successor to the Fortran measurement program
-documented in the `fqmethod` skill (measurement-01 through measurement-06). The
-scientific algorithm (χ² sign test, equal-probability binning, quadratic
-fitting, jackknife) is identical. Key differences:
-
-- **No Python driver**: The Fortran program used a Python driver
-  (`control.py`) for parameter-grid search. The C++ version is self-contained;
-  parameter changes require editing `FDConfig.hpp` and recompiling.
-- **Compile-time mode selection**: `FD_STATIC_MODE` and
-  `FD_PER_EXPOSURE_STAR_BAR` are compile-time switches, not runtime options.
-- **Integrated**: `process_fd` runs as a pipeline phase, not a separate program.
+See [rearr/FD parameters](cpp-03c-rearr-fd-parameters.md) for the complete map.
+The scientific PDF/equal-probability method is continuous with the historical
+Fortran measurement program, but this implementation is an integrated MPI C++
+phase with runtime catalog layout and compile-time estimator switches.

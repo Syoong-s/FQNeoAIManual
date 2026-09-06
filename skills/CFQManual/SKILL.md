@@ -1,64 +1,92 @@
 ---
 name: CFQManual
-description: Background manual for Fourier Quad Pipeline Neo (C++) (cpp_Standard, cpp_Lite, cpp_docker). Use for architecture, exact parameter selection/tuning, CLI/run setup, production runner generation, lightweight direct HPC Slurm deployment, debugging, and developer code changes. Route to only the smallest relevant reference set; verify live source symbols before edits. Use when the user asks to understand, configure, run, tune, debug, or modify a compatible Neo (C++) Fourier Quad pipeline.
+description: Background manual for the current six-phase Fourier Quad Pipeline Neo (C++) (cpp_Standard, cpp_Lite, cpp_docker). Use for architecture, INI/CLI/build-time configuration, parameter tuning, production or direct-HPC deployment, debugging, and source changes. Route to the smallest relevant reference set and verify live source symbols before edits.
 ---
 
 # CFQManual — Fourier Quad Pipeline Neo (C++)
 
-Use this skill to let an agent with no prior project knowledge understand, configure, run, deploy, debug, or modify Fourier Quad Pipeline Neo (C++) without loading the whole manual into context.
+Use this skill to understand, configure, run, deploy, debug, or modify a
+compatible C++ Fourier_Quad pipeline without loading the complete manual.
 
 ## Core operating rule
 
-**Route first, read second. Never load every reference by default.** Start from the user's concrete task, select the minimum reference set below, then inspect the live checkout when code is available. Detailed references intentionally retain implementation-level information; `SKILL.md` is only the index and operating policy.
+**Route first, read second.** Select the minimum reference set below, then
+inspect the live checkout whenever it is available. The references describe the
+current contract, but source, tests, variant INI templates, and `--help` remain
+authoritative for a checkout that has moved ahead.
 
 ## Pipeline identity
 
-The unified executable is `Fourier_Quad_Pipe`. The driver coordinates five top-level phases in fixed order:
+Both variants build `Fourier_Quad_Pipe`. The driver coordinates six phases in
+fixed order:
 
-`process_extcat → process_init → process_main → process_rearr → process_fd`
+`process_astrocat → process_extcat → process_init → process_main → process_rearr → process_fd`
 
-`process_main` contains nine prime-gated numerical stages. `cpp_Standard` contains the full branch set; `cpp_Lite` physically removes eight frozen branches, so Lite is not merely Standard with different constants.
+The two catalog-producing phases run once; the other enabled phases run once per
+dataset. `process_main` contains nine prime-gated numerical stages.
+`cpp_Standard` retains optional scientific branches. `cpp_Lite` fixes one
+production path and physically removes eight alternate branches; its ordinary
+compiled defaults are centralized in `Initialize.hpp`.
 
 ## Task router
 
-Load only the rows needed for the task.
-
 | Task | Minimum references |
 |---|---|
-| Architecture, project orientation, data flow, MPI model | `cpp-01-overview.md` |
-| Build, CLI, phase combinations, local/MPI execution | `cpp-02-build-and-run.md` |
-| User names a parameter or asks where it lives | `cpp-03-parameters.md` → one detailed parameter file |
-| User gives an outcome and asks which value(s) to tune | `cpp-03d-tuning-guide.md` + one detailed parameter file |
-| External catalog repartition/projection | `cpp-04-process-extcat.md` + `cpp-03a-runtime-parameters.md` |
-| Archive initialization / exposure lists | `cpp-05-process-init.md` + `cpp-03a-runtime-parameters.md` |
+| Architecture, data flow, MPI model | `cpp-01-overview.md` |
+| Build, INI/CLI, phase combinations, local/MPI execution | `cpp-02-build-and-run.md` |
+| Locate or tune a parameter | `cpp-03-parameters.md` → one detailed parameter file |
+| Choose values from a desired outcome | `cpp-03d-tuning-guide.md` + one detailed parameter file |
+| Raw Gaia repartition/deduplication | `cpp-04-process-astrocat.md` + `cpp-03a-runtime-parameters.md` |
+| External source-catalog repartition/projection | `cpp-04-process-extcat.md` + `cpp-03a-runtime-parameters.md` |
+| Archive initialization / exposure lists / CCDNUM | `cpp-05-process-init.md` + `cpp-03a-runtime-parameters.md` |
 | `process_main` orchestration or stage dependency | `cpp-06-process-main.md` |
 | One numerical stage | `cpp-06-process-main.md` + exactly one `cpp-06-stage-*.md` |
 | Catalog rearrangement | `cpp-07-process-rearr.md` + `cpp-03c-rearr-fd-parameters.md` |
 | FD shear test | `cpp-08-process-fd.md` + `cpp-03c-rearr-fd-parameters.md` |
-| Standard vs Lite choice/migration | `cpp-09-standard-vs-lite.md` |
-| Docker/Apptainer/HPC overview or choose deployment style | `cpp-10-deployment.md` |
-| Generate production Docker `.env` / HPC `cpppipeline.env` using production runner | `cpp-10-runner-generation.md` + packaged template |
-| Generate a lightweight directly runnable HPC Slurm job (SIF acquire/build + binds + compile-if-needed + `srun`) | `cpp-10-direct-hpc.md` + direct-HPC template(s) |
-| Modify implementation / add feature / debug source | `cpp-11-code-modification.md` + only the affected phase/stage reference |
+| Standard/Lite choice or migration | `cpp-09-standard-vs-lite.md` |
+| Choose Docker/Apptainer/HPC deployment style | `cpp-10-deployment.md` |
+| Generate production Docker/HPC environment files | `cpp-10-runner-generation.md` + packaged template |
+| Generate one lightweight runnable Slurm job | `cpp-10-direct-hpc.md` + direct-HPC template(s) |
+| Modify/debug implementation | `cpp-11-code-modification.md` + affected phase/stage reference |
 
-If scope is genuinely unclear, load `cpp-01-overview.md` to orient once. Do **not** make overview mandatory for already-localized tasks.
+Load `cpp-01-overview.md` only when orientation is needed; do not make it a
+mandatory dependency of an already-localized task.
 
-## Parameter router
+## Configuration contract
 
-`cpp-03-parameters.md` is itself a small index:
+For run-selectable values, precedence is:
 
-- `cpp-03a-runtime-parameters.md` — phase switches, CLI/runtime paths, extcat parsing, initializer defaults.
-- `cpp-03b-main-parameters.md` — `LensingConfig` scientific/numerical constants and implementation-local knobs.
-- `cpp-03c-rearr-fd-parameters.md` — rearrangement layout plus FD statistics/cuts/binning.
-- `cpp-03d-tuning-guide.md` — goal → likely knob, coupling constraints, and value-selection workflow.
+`compiled defaults < --config INI < CLI`
 
-### Runtime versus rebuild
+`main.cpp` resolves one `RuntimeConfig` on every rank, validates it, and freezes
+it in `RuntimeConfigStore` before phase dispatch. The INI sections are
+`[process]`, `[astrocat]`, `[extcat]`, `[init]`, and `[lensing]`. CLI does not
+cover every INI lensing field. Header-only numerical values still require a
+rebuild, and some values remain implementation-local (for example the current
+Stage-7 `PSFr_ratio=0.75f`). Lite rejects Standard-only lensing keys.
 
-Do not describe the config headers as one global precedence chain. `main.cpp` seeds `ProcessConfig::RuntimeOptions` from compiled defaults, and CLI options override only fields represented in `RuntimeOptions`. Most `LensingConfig`/`FDConfig` scientific values remain compile-time and require rebuilding. Some tunable values are implementation-local; for example current Stage 7 defines `PSFr_ratio=0.75f` inside `ShearMeasurement::getShear` rather than in `LensingConfig`.
+Do not infer a setting's mutability from its namespace. Confirm whether it has
+a `RuntimeConfig` field and whether the desired interface is INI, CLI, or
+header-only.
+
+## Catalog and identity contract
+
+Initialization manifest schema 3 names both Science and DQ products by positive,
+unique physical FITS `CCDNUM`; downstream filenames and keyed products preserve
+that identity. Stage 7 writes 28 fields and Stage 9 adds `Chi2`, making a
+29-field process-main payload. With the default 18-field external prefix, a
+complete row is:
+
+`18 external + EXPO_NUM + ccD_NUM + 29 payload = 49 fields`
+
+Explicit external projection changes the prefix width, so downstream code must
+use the startup-resolved `PipelineCatalog::CatalogLayout`, not hard-coded
+absolute offsets. Older sequential-chip or 48-column products are incompatible.
+
+Required `process_main` inputs use collective fatal handling; rearrangement and
+FD have their own documented skip policies.
 
 ## Numerical-stage router
-
-`cpp-06-process-main.md` contains orchestration/support information. Load only one stage file for a localized task:
 
 1. `cpp-06-stage-01-preprocess.md`
 2. `cpp-06-stage-02-astrometry.md`
@@ -70,41 +98,42 @@ Do not describe the config headers as one global precedence chain. `main.cpp` se
 8. `cpp-06-stage-08-exposure.md`
 9. `cpp-06-stage-09-combine.md`
 
-`PROCESS_stage` uses primes `2,3,5,7,11,13,17,19,23`; a stage runs when the product is divisible by its prime. Stage 9 requires Stage 8 and the current source rejects factor 23 without factor 19.
+`process_stage` uses primes `2,3,5,7,11,13,17,19,23`; a stage runs when the
+value is divisible by its prime. Stage 9 requires Stage 8.
 
-## Code inspection policy
+## Source-inspection policy
 
-When pipeline source code is available for a modification or debugging task:
+1. Resolve `cpp_Standard` or `cpp_Lite`.
+2. Search for the exact symbol, function, test, or error text.
+3. Read declaration, implementation, direct call sites, schema consumers, and
+   focused tests as needed.
+4. For Lite, confirm that the requested branch still exists before proposing a
+   change.
 
-1. Identify `cpp_Standard` or `cpp_Lite` before proposing a patch.
-2. Search for the exact symbol/function/error text in that variant.
-3. Read declaration, implementation, direct call sites, and output/schema consumers as needed.
-4. For Lite, check `cpp-09-standard-vs-lite.md` before touching any branch that may have been deleted.
-
-Do not invent a config symbol merely because a concept sounds configurable.
+Do not invent a config symbol, assume a historical array limit, or hard-code a
+catalog offset merely because an older pipeline used it.
 
 ## Parameter-adjustment response contract
 
-When asked to tune values, give the agent/user enough information to act precisely:
+Return the exact variant/file/symbol, current live value, proposed value or
+bounded experiment, coupled invariants, runtime-versus-rebuild classification,
+and the smallest validation that can falsify the change. Prefer a scan over an
+unsupported single-number guess.
 
-- exact variant, file, namespace/symbol;
-- current value (from live source when available);
-- proposed value or range and why it affects the requested outcome;
-- coupled parameters/invariants that must move with it;
-- runtime vs rebuild classification;
-- smallest validation that can falsify the change.
+## Deployment contract
 
-If the desired value cannot be inferred safely from the request, prefer a bounded experiment/scan over a guessed single number.
+- Production/reusable/validated runner: use `cpp-10-runner-generation.md` and
+  preserve Bash arrays plus `srun --mpi=pmi2`.
+- Direct/lightweight/one-job Slurm: use `cpp-10-direct-hpc.md` and include only
+  required image, bind, compile, INI/CLI, and MPI plumbing.
 
-## HPC deployment mode contract
-
-Do not assume every HPC request wants the production runner pattern. First classify the request:
-
-- **Production/reusable/validated runner** — load `cpp-10-runner-generation.md`; generate `cpppipeline.env` and adapt the production runner. Preserve Bash arrays and its `srun + pmi2` invariants.
-- **Direct/lightweight/one-job Slurm** — load `cpp-10-direct-hpc.md`; generate only the minimum operational plumbing needed to acquire/build the SIF, mount inputs/outputs/source, compile the mounted pipeline when needed, forward Slurm/PMI state into a clean container, and launch `Fourier_Quad_Pipe`. Do not copy smoke tests, checksum/image-version checks, or the production runner validation framework unless the user asks for them.
-
-For either mode, keep host paths separate from container paths and report unresolved site-specific values rather than fabricating them. The current portable image is a toolchain/runtime image: it creates `/workspace/src_pipe` but does not copy the C++ pipeline source into the image, so direct HPC execution must bind a source tree and ensure `Fourier_Quad_Pipe` has been built there.
+The image supplies the toolchain, not the pipeline source or run configuration.
+Bind the selected source tree and a readable INI when `--config` is used. Keep
+host and container paths distinct and do not fabricate site values.
 
 ## Developer-change contract
 
-For code iteration, load `cpp-11-code-modification.md` plus the exact affected phase/stage reference, then inspect the checkout. Prefer the smallest coherent patch. Do not mirror a Standard change into Lite until checking whether that code path exists there. After a source/compile-time change, rebuild the affected variant and validate the branch exercised by the change. Current variant Makefiles expose `all`, `clean`, and the focused Stage 7 `test-point-source-statistics` target; do not assume historical `test-extcat-reader` or `test-rearr` Make targets exist.
+Use `cpp-11-code-modification.md`, inspect the live variant, rebuild after source
+or header changes, and validate the exercised branch. Current Makefiles expose
+only `all` and `clean`; focused `tests/*.cpp` programs require explicit
+compile/run commands rather than invented Make targets.

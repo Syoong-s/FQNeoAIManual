@@ -2,155 +2,118 @@
 
 ## Purpose
 
-`process_init` extracts Science and DQ mask chip images from compressed
-`.fits.fz` archives, builds the pipeline directory tree, and publishes
-top-level exposure lists. It runs **per dataset** (once for each `TARGET:PREFIX`
-pair) and is the prerequisite for `process_main`.
+`process_init` discovers compressed Science and DQ archives, reads them in
+place with CFITSIO, extracts usable two-dimensional chip HDUs, publishes
+pipeline lists, creates fixed downstream directories, and writes a durable
+manifest. It runs per configured dataset.
 
-## When to Run
+## Source
 
-- When processing raw archives for the first time
-- When the dataset or archive set changes
-- Before any `process_main` run that doesn't already have initialized data
-- Use `--existing resume` to continue from a partially initialized dataset
-
-## Source Files
-
-| File | Role |
-|:---|:---|
-| `src/process_init/process_init.cpp` | Initializer wrapper (translates RuntimeOptions) |
-| `src/process_init/Initializer.cpp` | Core initialization logic |
-| `src/process_init/FitsExtractor.cpp` | `.fits.fz` archive extraction |
-| `include/process_init/{process_init,Initializer,FitsExtractor}.hpp` | Headers |
-| `include/OutputLayout.hpp` | Complete fixed directory contract and chip-product subset |
-| `config/InitConfig.hpp` | Default values |
-
-## Processing Flow
-
-For each `--output-root OUTPUT --dataset TARGET:PREFIX`:
-
-1. **Validate existing output** (`EXISTING` policy):
-   - `fail` (default): reject if output exists
-   - `resume`: keep existing files, continue
-   - `overwrite`: replace all existing output
-2. **Scan archives and create fixed type directories**: Find matching
-   Science/DQ `.fits.fz` files, then idempotently create every fixed directory
-   declared by `OutputLayout.hpp`. Existing directories are left intact.
-3. **Scan Science archives**: Find `.fits.fz` files matching `CONTAINS` tokens
-   in `SCIENCE_ROOT`. Each archive basename must contain at least one token.
-4. **Extract Science chips**: Read each archive in place (never copied/removed),
-   extract Science chip images by HDU, write to
-   `OUTPUT/TARGET/science/<EXPOSURE>/<EXPOSURE>_<N>.fits`.
-   - `<N>` is the sequential two-dimensional HDU occurrence index (1, 2, 3, ...).
-5. **Extract DQ mask chips**: From `DQ_ROOT`, write to
-   `OUTPUT/TARGET/dqmask/<EXPOSURE>/<EXPOSURE>_<CCDNUM>.fits`.
-   - `<CCDNUM>` is the FITS `CCDNUM` header value.
-6. **Write per-exposure chip lists**: Immediately after each successful Science
-   extraction, its rank atomically writes
-   `stamps/<EXPOSURE>.list` (chip image paths it produced) directly from
-   extraction results - no post-hoc disk re-scan.
-7. **Publish top-level lists** after all ranks finish (rank 0 scans `stamps/`,
-   sorts, and atomically publishes):
-   - `OUTPUT/expo_TARGET.list` - top-level list; each line is
-     `"<OUTPUT/TARGET/stamps/<EXPOSURE>.list>" <chip count>`
-   - `OUTPUT/fits_TARGET.list` - flat list of every Science chip path
-8. **Create chip-product exposure directories**: Rank 0 re-opens the published
-   expo list, validates every record, derives `<EXPOSURE>` from each `.list`
-   basename, and idempotently creates that exposure beneath all chip-product
-   type directories.
-9. **Publish the manifest last**: Rank 0 atomically writes
-   `OUTPUT/init_TARGET_manifest.json` (schema v2).
-
-## Output Layout
-
-```
-OUTPUT/TARGET/
-├── science/
-│   └── <EXPOSURE>/
-│       ├── <EXPOSURE>_1.fits    (Science chip, HDU occurrence index)
-│       ├── <EXPOSURE>_2.fits
-│       └── ...
-├── dqmask/
-│   └── <EXPOSURE>/
-│       ├── <EXPOSURE>_<CCDNUM>.fits    (DQ mask, by CCDNUM header)
-│       └── ...
-└── stamps/
-    ├── <EXPOSURE>.list    (per-exposure chip list)
-    └── <TYPE>/
-        └── <EXPOSURE>/    (created from the published expo list)
-            └── ...
-```
-
-The initializer creates an exposure subdirectory beneath every chip-product
-type directory, including `astrometry/dat_Astro/<EXPOSURE>/`, only after rank
-zero has published and re-read the top-level expo list. Exposure-scoped product
-directories such as `stamps/dat_StarInfo`, `astrometry/Head`, and `result`
-retain their flat per-type layout. Both fixed directory sets are centralized in
-`OutputLayout.hpp`; creation is idempotent.
-
-Top-level files:
-```
-OUTPUT/
-├── expo_TARGET.list               (top-level exposure list)
-├── fits_TARGET.list               (flat chip image list)
-└── init_TARGET_manifest.json      (manifest, schema v2)
-```
-
-## Manifest Schema (v2)
-
-Records the `exposure_directories_created` completion flag and all active
-basename filters in the `filename_tokens` array. Science chips are numbered by
-two-dimensional HDU occurrence; DQ chips are numbered by `CCDNUM`. Downstream
-stages derive the dataset root from a Science chip path via `getDir(image, 3)`
-(three levels up: `science/<EXPOSURE>/<file>` -> `science` ->
-`OUTPUT/TARGET`). Per-chip DQ masks are read from
-`dqmask/<EXPOSURE>/<EXPOSURE>_<CCDNUM>.fits`.
+- `config/InitConfig.hpp`, `config/pathconfig.hpp`
+- Lite compiled defaults: `Initialize.hpp`
+- `include/process_init/FitsExtractor.hpp`, `src/process_init/FitsExtractor.cpp`
+- `include/process_init/Initializer.hpp`, `src/process_init/Initializer.cpp`
+- `src/process_init/process_init.cpp`
+- `include/general/OutputLayout.hpp`
+- focused `InitializerCCDNUMTest` and `InitializerPublicationCCDNUMTest`
 
 ## Configuration
 
-All parameters in `InitConfig.hpp`, overridable via CLI. See
-[cpp-03a-runtime-parameters.md](cpp-03a-runtime-parameters.md).
+Runtime `[init]` fields are `science_root`, `dq_root`, `output_root`,
+`datasets`, `contains`, `existing`, and `f77_max_path`; all have CLI
+forms. Defaults are copied from Standard config headers or Lite
+`Initialize.hpp`.
 
-| Parameter | CLI | Default (Std) | Purpose |
-|:---|:---|:---:|:---|
-| `SCIENCE_ROOT` | `--science-root` | `/lustre/.../DES/g` | Science archive root |
-| `DQ_ROOT` | `--dq-root` | `/lustre/.../g_mask` | DQ mask archive root |
-| `OUTPUT_ROOT` | `--output-root` | `/lustre/.../g_band_v1` | Processing output root |
-| `DATASETS` | `--dataset` | `{{"gband","c4d_"}}` | Target/prefix pairs (repeatable) |
-| `CONTAINS` | `--contains` | `{"v1"}` | Archive basename tokens (repeatable, OR) |
-| `EXISTING` | `--existing` | `fail` | `fail`/`resume`/`overwrite` |
-| `F77_MAX_PATH` | `--f77-max-path` | `150` | Initializer-generated path compatibility limit (0=disable) |
+Archive/FITS conventions are build-time:
 
-This check is local to `process_init`; it does not impose a 150-character
-limit on `process_main`. The standalone `fqinit::Config` default and help text
-both reference `InitConfig::F77_MAX_PATH`, so integrated and standalone
-initializer behavior cannot drift between 149 and 150.
+- `ARCHIVE_SUFFIX=".fits.fz"`;
+- `CCDNUM_KEYWORD="CCDNUM"`;
+- DQ stem replacement `ood → ooi`;
+- fixed base and per-chip product directories in `config/pathconfig.hpp`.
 
-## Dataset Specification
+## Discovery and dataset rules
 
-Datasets are `TARGET:PREFIX` pairs:
+A dataset is `TARGET:PREFIX`. Target must be a unique single directory name;
+prefix is matched at the start of archive basenames. `contains` tokens are
+OR-matched against basenames. Discovery is deterministic and rejects duplicate
+output exposure stems. Science and DQ repositories must both contain matches,
+and the target output must not be inside either source repository.
 
-```bash
---dataset g2013:c4d_13 --dataset g2014:c4d_14 --dataset g2019:c4d_19
+Datasets execute sequentially. The default is `gband:c4d_` with token `v1`.
+
+## Physical CCDNUM contract
+
+For every archive:
+
+1. Ignore non-image and non-two-dimensional HDUs.
+2. Ignore a two-dimensional image HDU only when `CCDNUM` is absent.
+3. Fail planning for a malformed, non-convertible, non-positive, or duplicate
+   `CCDNUM`.
+4. Name both Science and DQ outputs with that physical identity, irrespective
+   of archive HDU order or gaps.
+5. Preserve `CCDNUM` in the extracted primary image header.
+
+Science output:
+`<science stem>_<CCDNUM>.fits`.
+
+DQ output uses the configured DQ stem mapping, then:
+`<mapped stem>_<CCDNUM>.fits`.
+
+Missing detector numbers are not synthesized and chip-list order is not an
+identity source. This schema is incompatible with older sequential-HDU output
+trees.
+
+## Publication layout
+
+For target `T` below output root `OUT`:
+
+```text
+OUT/
+├── T/
+│   ├── science/<EXPOSURE>/<EXPOSURE>_<CCDNUM>.fits
+│   ├── dqmask/<DQ_EXPOSURE>/<DQ_EXPOSURE>_<CCDNUM>.fits
+│   ├── stamps/<EXPOSURE>.list
+│   ├── result/
+│   ├── astrometry/...
+│   └── stamps/<fixed base and per-exposure product directories>/...
+├── expo_T.list
+├── fits_T.list
+└── init_T_manifest.json
 ```
 
-- `TARGET` is the dataset name (used in directory and list names)
-- `PREFIX` is the archive filename prefix (e.g., `c4d_` for DECam)
-- Multiple datasets run sequentially; the pipeline stops at the first failure
+Each `stamps/<EXPOSURE>.list` contains the absolute Science chip paths.
+`expo_T.list` contains quoted per-exposure list paths plus a trailing chip
+count. `fits_T.list` records the selected Science archives. Exposure order is
+corrected lexical order with no rotation.
 
-`--target` and `--prefix` are single-dataset alternatives that cannot be
-combined with `--dataset`.
+When init and downstream phases are enabled together, the driver uses the
+newly generated absolute `expo_T.list`.
 
-## Chained Execution
+## Existing-output lifecycle
 
-When `--run-init true` is combined with downstream phases (`--run-main`,
-`--run-rearr`, `--run-fd`), the initializer-generated absolute exposure list
-path (`output_root/expo_<target>.list`) takes precedence over `--expo-list`,
-the positional argument, and configured defaults. Each dataset gets its own
-generated list.
+- `fail`: reject an archive when any planned output already exists.
+- `resume`: reuse only a valid two-dimensional uncompressed primary image
+  whose header `CCDNUM` matches its planned filename; re-extract missing or
+  invalid products.
+- `overwrite`: replace planned products.
 
-## Failure Behavior
+Extraction stages files below a run-specific `.fq_init_tmp` tree and commits
+with same-filesystem rename. An individual HDU extraction failure is recorded
+as skipped/partial; available products and lists may still be published with a
+warning. Planning/required-root/publication failures return nonzero.
 
-- Initializer failure is **collective**: if any rank fails, all ranks stop.
-- The numerical phase is never entered after initialization fails.
-- Use `--existing resume` to continue from a partial initialization.
+## Manifest schema 3
+
+`init_T_manifest.json` records status, direct-read/no-copy provenance,
+corrected exposure order, `science_numbering="CCDNUM"`,
+`dq_numbering="CCDNUM"`, normalized roots, dataset/filter/policy settings,
+source/image/resume/skip counts, list/directory publication flags, errors, and
+failed/partial source paths.
+
+Do not describe current output as manifest schema 2.
+
+## Path guard
+
+`f77_max_path=0` disables the optional generated-path length guard. A positive
+value checks paths that must cross historical interfaces; it is not a general
+C++ `std::string` limit.

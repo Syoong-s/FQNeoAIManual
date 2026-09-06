@@ -20,6 +20,7 @@ CPP_SIF="/shared/path/cpppipeline.sif"
 CPP_SOURCE_HOST="/path/to/cpp_Standard"
 CPP_SOURCE_CONTAINER="/workspace/src_pipe"
 CPP_EXECUTABLE="${CPP_SOURCE_CONTAINER}/Fourier_Quad_Pipe"
+PIPELINE_CONFIG_CONTAINER="${CPP_SOURCE_CONTAINER}/pipeline.ini"
 BUILD_JOBS=4
 
 # ---- Required data for this example: init + main ----
@@ -28,7 +29,7 @@ SCIENCE_ROOT_CONTAINER="/data/archive/science"
 DQ_ROOT_HOST="/path/to/dqmask"
 DQ_ROOT_CONTAINER="/data/archive/dqmask"
 ASTROMETRY_CAT_HOST="/path/to/astrometry/catalog"
-ASTROMETRY_CAT_CONTAINER="/data/catalogs/AstroDir"  # must match compiled ASTROMETRY_CAT, or edit config + rebuild
+ASTROMETRY_CAT_CONTAINER="/data/catalogs/AstroDir"
 SOURCE_CAT_HOST="/path/to/source/catalog"
 SOURCE_CAT_CONTAINER="/data/catalogs/ExtSrcDir"
 PROCESS_DATA_HOST="/path/to/output"
@@ -56,13 +57,19 @@ if [[ ! -x "$CPP_SOURCE_HOST/Fourier_Quad_Pipe" ]]; then
         make -C "$CPP_SOURCE_CONTAINER" -j"$BUILD_JOBS"
 fi
 
+[[ -r "$CPP_SOURCE_HOST/pipeline.ini" ]] || {
+    printf 'Missing runtime config: %s\n' "$CPP_SOURCE_HOST/pipeline.ini" >&2
+    exit 1
+}
+
 PIPELINE_ARGS=(
+    --config "$PIPELINE_CONFIG_CONTAINER"
+    --run-astrocat false
     --run-extcat false
     --run-init true
     --run-main true
     --run-rearr false
     --run-fd false
-    --extcat-output "$SOURCE_CAT_CONTAINER"
     --science-root "$SCIENCE_ROOT_CONTAINER"
     --dq-root "$DQ_ROOT_CONTAINER"
     --output-root "$PROCESS_DATA_CONTAINER"

@@ -1,114 +1,157 @@
-# C++ Pipeline: Source-Aware Code Modification Guide
+# Source-aware code modification guide
 
-Use this reference for developer changes. Before editing, locate the exact symbol in the selected variant, inspect its declaration/implementation/call sites, and check whether Lite has physically removed the relevant branch.
+Use this reference for developer changes. The live checkout is authoritative:
+find the exact symbol in the selected variant, inspect declaration,
+implementation, call sites, schema effects, and tests before editing.
 
 ## File-to-feature map
 
-| Change | Primary location(s) |
-|---|---|
-| Top-level phase default / RuntimeOptions | `config/ProcessConfig.hpp`, `main.cpp` parser/validation |
-| Extcat parsing/projection/defaults | `config/ExtCatConfig.hpp`, `src/process_extcat/`, `src/process_main/ExternalCatalogReader.cpp` |
-| Initializer paths/datasets/archive extraction | `config/InitConfig.hpp`, `src/process_init/` |
-| Stage schedule / numerical constants | `config/LensingConfig.hpp`, `src/process_main/process_main.cpp` |
-| Stage 1 preprocessing/noise | `PreProcess.cpp/.hpp` |
-| Stage 2 astrometry/distortion | `Astrometry.cpp/.hpp` |
-| Stage 3 source extraction/deblend | `SourceExtractor.cpp/.hpp` |
-| Stage 4 star FFT | `FourierTransformSt1.cpp/.hpp` |
-| Stage 5 PSF | `PSFModel.cpp/.hpp`; Standard PCA also `PSFRecons.cpp/.hpp` |
-| Stage 6 galaxy FFT | `FourierTransformSt2.cpp/.hpp` |
-| Stage 7 Fourier_Quad estimator and integration | `ShearMeasurement.cpp/.hpp` |
-| Stage 7 curvature sizes | `CurvatureSizeMeasurement.cpp`, declaration in `ShearMeasurement.hpp` |
-| Stage 7 point-source statistics | `PointSourceStatistics.cpp/.hpp`, `tests/PointSourceStatisticsTest.cpp` |
-| Stage 8 exposure diagnostics | `ExposureInfo.cpp/.hpp` |
-| Stage 9 combine/calibration | `CatalogCombiner.cpp/.hpp` |
-| Rearrangement schema/partitioning | `config/ProcessRearrConfig.hpp`, `src/process_rearr/` |
-| FD statistics/star cuts/binning | `config/FDConfig.hpp`, `src/process_fd/` |
-| MPI scheduling | `MPIScheduler.cpp/.hpp` |
-| FITS I/O | `FitsIO.cpp/.hpp` |
-| Linear algebra/numerics | `LinearSolve`, `UniversalUtils`, `NumericalRecipes` |
-| Build inputs/libs | variant `Makefile` |
-| Docker/HPC runner | `cpp_docker/`, especially `runner/` |
+| Change | Primary locations |
+|:---|:---|
+| Runtime config, INI/CLI, phase dispatch | `include/RuntimeConfig.hpp`, `src/RuntimeConfig.cpp`, `main.cpp`, `config/ProcessConfig.hpp` |
+| Gaia tile producer | `config/AstroCatConfig.hpp`, `src/process_astrocat/`, `include/process_astrocat/` |
+| External-catalog producer/projection | `config/ExtCatConfig.hpp`, `src/process_extcat/` |
+| Shared catalog schema and offsets | `include/CatalogLayout.hpp`, `src/CatalogLayout.cpp` |
+| Initializer/archive/manifest schema | `config/InitConfig.hpp`, `src/process_init/` |
+| Main phase/stage scheduling | `src/process_main/process_main.cpp`, `config/LensingConfig.hpp` |
+| Stage 1 preprocessing/background | `src/process_main/PreProcess.cpp`, corresponding header |
+| Stage 2 astrometry/distortion | `src/process_main/Astrometry.cpp`, corresponding header |
+| Stage 3 detection/deblend/noise | `src/process_main/SourceExtractor.cpp`, corresponding header |
+| Stage 4 star FFT | `src/process_main/FourierTransformSt1.cpp`, corresponding header |
+| Stage 5 PSF | `src/process_main/PSFModel.cpp`; Standard PCA also `PSFRecons.cpp` |
+| Stage 6 galaxy FFT | `src/process_main/FourierTransformSt2.cpp`, corresponding header |
+| Stage 7 estimator/sizes/classification | `ShearMeasurement.cpp`, `CurvatureSizeMeasurement.cpp`, `PointSourceStatistics.cpp` |
+| Stage 8 exposure state/diagnostics | `ExposureInfo.cpp`, corresponding header |
+| Stage 9 combine/calibration | `CatalogCombiner.cpp`, corresponding header |
+| Rearrangement | `config/ProcessRearrConfig.hpp`, `src/process_rearr/` |
+| FD selection/statistics | `config/FDConfig.hpp`, `src/process_fd/` |
+| MPI failure/scheduling | `MPIFailure`, `MPIScheduler`, `MPIUtils` sources and headers |
+| Build inputs/libraries | selected variant's `Makefile` |
+| Container/HPC | `cpp_docker/`, especially `cpp_docker/runner/` |
 
-## Required modification protocol
+## Required workflow
 
-1. **Resolve the variant.** Do not assume a request applies to both Standard and Lite.
-2. **Route narrowly.** Load `cpp-06-process-main.md` plus only the affected stage reference, or the relevant phase reference.
-3. **Find the live symbol.** Search the checkout for the parameter/function/error text. Do not edit from a remembered line number.
-4. **Trace dependency surface.** Read the declaration, implementation, direct call sites, config dependencies, output schema, and tests/smoke path that cover it.
-5. **Classify the change:** runtime CLI/default, compile-time config, implementation literal, algorithm, schema, or deployment.
-6. **Make the smallest coherent patch.** Preserve current conventions and avoid unrelated refactors unless required.
-7. **Handle Standard/Lite deliberately.** Shared behavior may need parallel edits; deleted Lite branches must not be reintroduced accidentally.
-8. **Rebuild the affected variant** when source or compile-time config changes.
-9. **Validate the branch exercised by the change.** At minimum, clean build and `./Fourier_Quad_Pipe --help`; then use a representative phase/MPI smoke test. For Stage 7 point-source morphology or its catalog width, also run `make test-point-source-statistics`. The current Makefiles do not provide `test-extcat-reader` or `test-rearr` targets.
-10. **Report exact scope:** files/symbols changed, old/new behavior, rebuild requirement, validation performed, and any cross-variant divergence left intentionally.
+1. Resolve Standard, Lite, or both. Lite has physically removed Standard
+   branches; the same symbol set cannot be assumed.
+2. Load the narrow phase/stage reference and search the current tree for the
+   symbol or error text.
+3. Trace declarations, implementation, callers, runtime/default ownership,
+   output consumers, and focused regression coverage.
+4. Classify the change as runtime config, compiled default, local literal,
+   algorithm, schema, failure policy, or deployment.
+5. Make the smallest coherent patch, including both variants only when the
+   behavior is genuinely shared.
+6. Rebuild every affected variant and validate the exercised path.
+7. Update this skill's smallest affected reference and routing when behavior
+   or contracts changed.
+8. Report exact old/new behavior, rebuild needs, tests run, and intentional
+   Standard/Lite divergence.
 
-## Common patterns
+## Runtime behavior
 
-### Change a CLI-overridable behavior
+The current model is one `RuntimeConfig`, resolved before phase dispatch:
 
-Prefer an existing `RuntimeOptions` field and command-line option. If adding a new runtime option:
+```text
+compiled defaults < --config INI < CLI
+```
 
-- add a field/default in the appropriate config/`RuntimeOptions` structure;
-- parse both `--name value` and `--name=value` via the unified parser path;
-- validate allowed values before MPI work begins;
-- propagate the option to the consuming phase without creating a second hidden global default;
-- update `printUsage` and this skill's runtime parameter reference.
+It becomes immutable in `RuntimeConfigStore`. When adding a run-selectable
+behavior:
 
-### Change a compile-time scientific parameter
+- add the field to the correct runtime substructure;
+- seed it in `makeDefaultRuntimeConfig()`;
+- parse its INI key transactionally in the correct section;
+- add CLI parsing only if a CLI form is intended;
+- validate cross-field and Standard/Lite constraints before MPI work;
+- consume the frozen value instead of adding a second mutable global;
+- update `--help`, `pipeline.example.ini`, tests, and runtime documentation.
 
-Edit the exact config symbol in the selected variant and rebuild. Check derived sizes/indices and all uses. For high-coupling values such as `ns`, catalog widths, sky-grid dimensions, or polynomial orders, inspect allocation and file-schema code before changing.
+CLI accepts the supported `--name value` and `--name=value` forms. Do not
+revive the removed `RuntimeOptions` type or compiled-only path assumptions.
 
-### Change an implementation-local value
+## High-coupling changes
 
-Not all knobs are in config. Example: current Stage 7 defines `PSFr_ratio=0.75f` locally in `ShearMeasurement::getShear`. Either change that literal intentionally or promote it into `LensingConfig` as a separate refactor; do not invent a nonexistent config symbol.
+### Catalog schema
 
-### Modify a numerical stage
+Prefer runtime explicit projection for dataset-specific external schemas. For
+a canonical layout change, inspect together:
 
-Use the stage reference to identify the entry point, then trace the actual functions in source. Preserve the stage's input/output contract so adjacent stages continue to read the same products. If that contract changes, update both producer and consumer plus any schema/metadata documentation.
+- extcat defaults/projection and `ExternalCatalogReader`;
+- `CatalogLayout` construction and its regression tests;
+- Stage-7/Stage-9 producer widths and headers;
+- rearr exact-width parsing and sky columns;
+- FD magnitude selection and source-field accesses.
 
-### Add a numerical stage
+The current complete external row is:
 
-`PROCESS_stage` uses unique prime factors rather than bit shifts. Adding a stage therefore requires more than inserting a function call: choose a new prime, add scheduling and barriers, define dependency validation, update default product if enabled by default, and verify integer-range/product assumptions. Prefer extending an existing stage unless a new pipeline boundary is genuinely needed.
+```text
+[external_width] + [EXPO_NUM] + [CCD_NUM] + [29 payload]
+```
 
-### Change external-catalog schema
+Default width is 49, but explicit projection makes it
+`external_width + 31`. Standard `ext_cat=0` rearr rows are 31 fields. Never
+derive downstream offsets from a hard-coded 48/49-column assumption when a
+`CatalogLayout` is available.
 
-Prefer runtime explicit projection when the change is dataset-specific. For a canonical schema change, inspect together:
+### FITS chip identity and manifests
 
-- `ExtCatConfig::EXTCAT_TOTAL_COLUMNS` and projection defaults;
-- `ExternalCatalogReader` RA/Dec/ZP resolution;
-- `FDConfig` external-field indices and `col_ccd` offset;
-- `ProcessRearrConfig::externalCatalogColumns/allCatalogColumns`;
-- Stage-9 output headers and downstream consumers.
+Initializer science/DQ filenames, lists, resume validation, and downstream PSF
+tables use the positive unique FITS `CCDNUM`, not HDU occurrence or list
+position. A change here must preserve schema-3 manifest planning and the
+resume check that the uncompressed primary image is 2D and its header CCDNUM
+matches the planned filename/ID.
 
-Do not hard-code the default 48 total columns when explicit projection is enabled; runtime width can differ. The process-main suffix is fixed at 29 fields (28 Stage 7 fields plus exposure `Chi2`), while the external prefix width can vary.
+### Numerical stages
 
-### Change Stage-9 shear calibration
+`process_stage` is a product of unique prime factors, not a bit mask. Adding a
+stage requires a new prime, dependency validation, scheduling/barriers,
+failure behavior, product-range checks, and producer/consumer definitions.
+Prefer extending an existing stage unless a new pipeline boundary is needed.
 
-Current default `ext_cat=1` branch in `CatalogCombiner::combineExpoCatalog` sets local `g1c=g2c=0`; the expression using `LensingConfig::g1_c/g2_c` is commented there. The `ext_cat=0` branch uses `gf + g_c`. Modify the active branch that matches the desired catalog mode and validate catalog output numerically.
+Not every scientific knob is in config. For example, locate an
+implementation-local literal before promoting it; do not document a fictional
+config symbol. Preserve adjacent file contracts or update both producer and
+consumer transactionally.
 
-### Standard vs Lite changes
+### Required-input failures
 
-Lite has deleted eight Standard branches: alternate astrometry, flat/mask branches, no-external-catalog path, external PSF, deblending off, hybrid PSF, and PCA/multi-scale PSF. If a feature depends on one of those, Standard is the native target. Porting it to Lite is a feature restoration, not a parameter tweak.
+Main-stage required inputs are coordinated through `MPIFailure::abortWorld`.
+Do not replace a collective fatal condition with a local return that lets
+other ranks enter incompatible collectives. Conversely, documented tolerant
+cases—such as a header-only Stage-7 catalog in Stage-9 preflight—must remain
+distinguishable from malformed/unreadable inputs.
 
-## Build-system changes
+## Standard and Lite
 
-The Makefiles explicitly enumerate `SRCS`. For a new `.cpp`, add it to the appropriate variant's `SRCS`; add include paths/libs only when necessary. If the source is Standard-only (for example a restored PCA feature), do not blindly add it to Lite.
+Lite keeps only Gaia one-degree astrometry, no flat, per-chip DQ, external
+source catalogs, frame-star/local-polynomial PSF, deblending on, and no PCA.
+Its ordinary fallbacks live in `Initialize.hpp`, and its `[lensing]` runtime
+surface is smaller. A feature using a deleted branch belongs naturally in
+Standard unless the complete implementation and dependencies are deliberately
+ported.
 
-The current Makefiles have `all`, `clean`, and
-`test-point-source-statistics`. The focused target compiles the production
-point-source module with `tests/PointSourceStatisticsTest.cpp`; it does not
-exercise the full Stage 7 I/O path or the curvature-size fitter. If you add
-other tests, choose an explicit build/run mechanism and document it; do not
-assume historical test target names exist.
+Shared source edits should be applied and tested in both variants; do not copy
+entire config headers between them. In particular, producer outputs and main
+consumer fields are not uniformly coupled across variants.
 
-## Debugging orientation
+## Build and validation
 
-- **Stage not running:** factor `PROCESS_stage` by the stage's prime; Stage 9 without Stage 8 is rejected explicitly.
-- **Column/layout errors:** compare runtime projection width with `ExternalCatalogReader`, `ProcessRearrConfig`, FD offsets, and actual catalog headers.
-- **MPI failures:** distinguish manager-worker stage work from collective calls; verify all ranks take compatible collective paths.
-- **Path failures:** distinguish host bind paths, container paths, runtime CLI roots, and compile-time paths.
-- **Lite compile errors after a Standard patch:** first check whether the patch referenced a branch/file removed from Lite.
+The Makefiles enumerate production `SRCS` explicitly and expose only `all` and
+`clean`. Add new `.cpp` files to the correct list. Regression sources under
+`tests/` are compiled explicitly with their required production sources and
+libraries; there are no `make test-*` targets.
 
-## Update this skill when code changes
+Proportional validation normally includes:
 
-For a behavior-changing pipeline patch, update the smallest corresponding detailed reference and, if routing changed, `SKILL.md`. Avoid copying full source code into the skill; document exact symbols, contracts, invariants, and decision logic instead.
+1. build the affected variant(s), clean first only when dependency state
+   warrants it;
+2. run `./Fourier_Quad_Pipe --help`;
+3. compile/run focused regressions for config, catalog layout, CCDNUM, required
+   inputs, or the modified numerical module;
+4. run a representative MPI phase/smoke path when collective control flow or
+   I/O changed;
+5. run container/runner shell and image checks when deployment changed.
+
+For diagnosis, separate host binds from container paths, runtime values from
+compiled defaults, physical `CCDNUM` from vector indices, and tolerant skips
+from collective fatal errors.

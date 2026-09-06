@@ -3,49 +3,61 @@
 ## Stage 5: PSF Modeling
 
 | | |
-|:---|:---|
-| **Prime** | 11 |
-| **Function** | `PSFModel::procPSF(int iexpo)` |
-| **Files** | `src/process_main/PSFModel.cpp`, `include/process_main/PSFModel.hpp` |
-| **Config** | `LensingConfig.hpp`: `PSF_type`, `PSF_Ms`, `psf_order`, `npo`, `npl`, `nstar_min`, `nstar_min_local`, `n_pcs`, `npp6th`, `nblocks` |
+|---|---|
+| Prime | 11 |
+| Entry | `PSFModel::procPSF(int iexpo)` |
+| Files | `PSFModel.cpp/.hpp`, `PSFStarSelection.cpp/.hpp`, `PSFCandidateQuality.hpp`, `PSFModelState.hpp`; Standard `PSFRecons.cpp/.hpp` |
+| Runtime | Standard `psf_type`, `psf_ms`, geometry |
+| Build time | selection/grouping/PRESS thresholds and polynomial/PCA sizes |
 
-### What it does
+## Local model path
 
-Two sub-modes based on `PSF_Ms`:
+Both variants retain the local polynomial path:
 
-#### `PSF_Ms=0` (default, both Standard and Lite): Local polynomial PSF
+1. Load every chip's complete Stage-4 candidate metadata and power cube.
+2. Apply candidate quality and exposure-locus gates.
+3. Build the current pair/group selection state.
+4. Fit a local spatial polynomial model per valid chip.
+5. Publish physical-CCD-keyed star/exposure tables and local PSF products.
+6. Optionally perform exposure-wide PRESS cleanup and transactional refits.
 
-1. Select PSF stars via χ² clustering (quality + size)
-2. Fit a spatial polynomial PSF model per chip (`makePSFLocalFit`)
-3. Evaluate the PSF at each galaxy position in Stage 7
+Candidate and exposure state is runtime-sized. `nstar_max=1000` is an initial
+vector reservation, not a per-chip cap. The complete chip-local pair matrix is
+allocated from the actual candidate count rather than one fixed
+`NMAX_CHIP × nstar_max²` exposure buffer.
 
-#### `PSF_Ms=1` (Standard only): Multi-scale / PCA PSF
+The exposure gate is 60 candidates. Every same-chip unordered pair in the FWHM
+locus contributes to true per-candidate minimum chi. The exposure threshold
+sample uses pairs touching deterministic top-size reference stars (top third,
+at most five per chip, no backfill). Standard can select threshold graph,
+mutual-KNN, or adaptive-pair grouping via `PsfGroupingType` (current 3);
+`psf_knn_k=20` applies to the KNN path. Lite keeps only its production
+selection route and omits the alternate selector constants.
 
-1. Local polynomial fit (same as above)
-2. `PSFRecons::chipPSFRecons(N_EXPO)` - PCA residual reconstruction:
-   - Load PCA components and mean PSF (`initAndLoadAllPSF`)
-   - Fit PCA coefficient surfaces (2D sixth-degree polynomial, `npp6th=28`)
-   - Reconstruct the residual PSF model
-3. Free PCA memory (`freePSFMemory`)
+PRESS records raw leave-one-out RMS, leverage, and standardized
+`raw * sqrt(1-leverage)`. Outlier removal is exposure-level and
+transactional: at most five removals, at least
+`nstar_min_local=16` retained stars, and no persistent flag/stamp mutation
+until a temporary refit succeeds. A failed refit restores the initial model.
+Diagnostics remain available when rejection is disabled. Current removal
+defaults are Standard false and Lite true.
 
-### Key sub-functions
+## Standard-only branches
 
-| Function | Purpose |
-|:---|:---|
-| `procPSF` | Stage 5 main entry |
-| `initAndLoadAllPSF` | Load/broadcast PCA components (Standard only) |
-| `freePSFMemory` | Free PCA storage (Standard only) |
-| `itpNormPSF` | Normalized polynomial PSF fit |
-| `getPSFModel` | Evaluate polynomial PSF at (x, y) |
-| `getPSFModelVeryLocal` | Very-local PSF interpolation (Standard only, `PSF_type=2`) |
-| `getPowerAll` | Compute PSF ellipticity and size |
-| `PSF_rescale` / `PSF_unscale` | Rescale PSF residuals (Standard only) |
+- `psf_type=2`: hybrid polynomial plus very-local interpolation.
+- `psf_ms=1`: after local fitting, `PSFRecons::chipPSFRecons` loads PCA
+  components, fits coefficient surfaces, and reconstructs residuals.
+- PCA products and exposure tables are keyed and resolved by physical CCDNUM;
+  sparse or shuffled chip IDs must not be translated through list position.
 
-### `PSF_type` options (Standard only)
+Lite retains only local polynomial `psf_type=1` and no PCA/multi-scale path.
 
-- `1` (default): Local polynomial fit (`makePSFLocalFit`)
-- `2`: Hybrid PSF (polynomial + very-local interpolation, `interpolatePSF`)
+## Required products and validation
 
-Lite implements only `PSF_type=1`.
+Required candidate catalogs, power cubes, model files, and shape contracts use
+the fatal MPI path. Explicit invalid norms are skipped.
 
----
+Focused validation sources include `PSFCandidateQualityTest.cpp`,
+`PSFModelStateTest.cpp`, `PSFStarSelectionTest.cpp`,
+`PSFExposureTableCCDNUMTest.cpp`, and Standard PSFRecons tests. Compile and
+run the relevant test explicitly; the Makefiles expose no test target.

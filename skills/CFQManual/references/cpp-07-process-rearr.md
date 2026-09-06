@@ -1,130 +1,112 @@
-# process_rearr: Catalog Rearrangement
+# `process_rearr`: spatial catalog rearrangement
 
-## Purpose
+## Role and order
 
-`process_rearr` reads per-exposure `_all.cat` shear catalogs produced by
-`process_main`, partitions them by sky region using a weighted k-d tree, and
-writes spatially sorted subcatalogs. It runs **per dataset** after
-`process_main` (when both are enabled), or independently on existing results.
+`process_rearr` is the fifth of six pipeline phases. It runs once per dataset
+after `process_main`, reads the per-exposure `_all.cat` catalogs, partitions
+their complete rows spatially, and publishes a new catalog list for
+`process_fd`. It may also run independently against existing Stage-9 outputs.
 
-## Source Files
+Source of truth:
 
-| File | Role |
+| File | Responsibility |
 |:---|:---|
-| `src/process_rearr/process_rearr.cpp` | Orchestration + MPI redistribution |
-| `src/process_rearr/CatalogRearranger.cpp` | K-d partitioning + sorted output |
-| `include/process_rearr/process_rearr.hpp` | API |
-| `include/process_rearr/CatalogRearranger.hpp` | Partitioner API |
-| `config/ProcessRearrConfig.hpp` | All parameters |
+| `src/process_rearr/process_rearr.cpp` | input discovery, MPI redistribution, output publication |
+| `src/process_rearr/CatalogRearranger.cpp` | exact-width parsing, sky tiles, weighted k-d partitioning, row ordering |
+| `include/process_rearr/*.hpp` | phase and partitioner interfaces |
+| `config/ProcessRearrConfig.hpp` | compile-time partition and error-policy constants |
+| `config/pathconfig.hpp` | compiled output-name fallbacks |
 
-## Processing Flow
+## Input contract
 
-1. **Read catalogs** across MPI ranks: Each rank reads a subset of the
-   per-exposure `_all.cat` files referenced by the exposure list.
-2. **Validate schema**: Check that each row has the exact expected width
-   (`allCatalogColumns(options)` = effective external width + 1 + ichi2).
-3. **Build global weighted k-d partition**: Partition the full sky into
-   subcatalogs targeting `TARGET_SUBCAT_ROWS` rows each, using 0.1-degree
-   tiles as indivisible units. The k-d split is weighted by source count.
-4. **MPI redistribution**: Redistribute complete rows so each rank owns its
-   assigned partitions.
-5. **Sort and write**: Each partition is sorted by Dec then RA (source
-   exposure/row as deterministic tie breakers), and written as
-   `subcat_NNNNNN.cat`.
-6. **Summary**: Write `catalog_summary.txt` with partition count and raw
-   RA/Dec bounds.
+For each exposure-list entry, the phase derives the corresponding
+per-exposure list and uses its first chip entry to locate `_all.cat`. Every
+data row must contain exactly the width returned by the resolved rearr schema,
+must contain only finite numeric values, and must have no trailing columns.
 
-## `_all.cat` Row Format
+With `ext_cat=1`, a complete row is:
 
-Each row has `allCatalogColumns(options)` fields:
-
-```
-[external catalog fields] [CCD_NUM] [29 process-main fields]
-         18 (default)          1       28 Stage 7 + 1 exposure chi2
+```text
+[effective external fields] [EXPO_NUM] [CCD_NUM] [29 Stage-9 payload fields]
 ```
 
-Default total: `18 + 1 + 29 = 48` columns.
+Thus the row width is `external_width + 31`. The default pass-through external
+width is 18, so the default row contains **49 columns**. Under explicit
+projection, the external prefix and all downstream offsets change together.
+`CatalogLayout`/`RearrCatalogSchema` is authoritative; do not hard-code legacy
+48-column offsets.
 
-### Derived column layout (compile-time, validated with `static_assert`)
+Standard also permits `ext_cat=0`. In that case the fixed internal schema is
+`[EXPO_NUM] [CCD_NUM] [29 payload fields]`, or 31 columns. Lite fixes the
+external-catalog path structurally and does not expose `ext_cat`.
 
-| Constant | Value | Description |
-|:---|:---:|:---|
-| `ichi2` | `29` | Count of 28 Stage 7 fields + exposure chi2 after CCD_NUM |
-| `CCD_COLUMN_COUNT` | `1` | Fixed CCD_NUM field count |
-| `ALL_CAT_TOTAL_COLUMNS` | `48` | `EXTCAT_TOTAL_COLUMNS + 1 + ichi2` |
-| `externalCatalogColumns(options)` | `18` | Runtime-effective external width |
-| `allCatalogColumns(options)` | `48` | Runtime-effective row width in pass-through mode |
+Missing catalogs and malformed rows follow the compile-time policies
+`SKIP_MISSING_CATALOGS` and `SKIP_MALFORMED_ROWS` (both `true` by default).
+If the relevant policy is false, the failure is collective.
 
-### Column resolution
+## Algorithm
 
-- **Pass-through mode** (`EXTCAT_USE_EXPLICIT_COLUMNS=false`): external width =
-  `EXTCAT_TOTAL_COLUMNS` (18). RA/Dec read at configured positions.
-- **Explicit projection mode** (`EXTCAT_USE_EXPLICIT_COLUMNS=true`): external
-  width = projection list length. RA/Dec resolved through the projection.
+1. Read and validate catalogs in parallel while retaining complete rows.
+2. Accumulate source counts on a full-sky 0.1-degree RA/Dec grid.
+3. Choose approximately `ceil(total_rows / 500000)` partitions. A header-only
+   input still creates one logical empty partition.
+4. Build weighted k-d partitions from indivisible sky tiles, alternating Dec
+   and RA split axes.
+5. Redistribute complete rows with MPI `Alltoallv`.
+6. Sort each non-empty partition by Dec, then RA, with stable source keys as
+   deterministic tie breakers.
+7. Publish partition catalogs, a summary, and a recursively generated catalog
+   list for the final phase.
 
-## Configuration
+The sky-index code applies the current F77-compatible single-step RA wrap and
+pole clamping. It is not a general spherical-coordinate normalizer.
 
-Partition/layout constants are in `ProcessRearrConfig.hpp`; output paths are runtime fields from `ProcessConfig::RuntimeOptions`. See
-[cpp-03c-rearr-fd-parameters.md](cpp-03c-rearr-fd-parameters.md).
+## Outputs
 
-### Spatial partitioning
-
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `SKY_GRID_DEGREES` | `0.1` | Sky bin width in RA and Dec (°) |
-| `RA_BIN_COUNT` | `3600` | Full-sky RA grid dimension |
-| `DEC_BIN_COUNT` | `1800` | Full-sky Dec grid dimension |
-| `SKY_TILE_COUNT` | `6480000` | Total sky tiles |
-| `TARGET_SUBCAT_ROWS` | `500000` | Target rows per k-d partition |
-
-### Output
-
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `SUBCAT_PREFIX` | `"subcat_"` | Partition filename prefix |
-| `SUBCAT_EXTENSION` | `".cat"` | Partition filename extension |
-| `SUBCAT_ID_WIDTH` | `6` | Min zero-padded partition-ID width |
-| `SUMMARY_FILENAME` | `"catalog_summary.txt"` | Summary report filename |
-| `OUTPUT_PRECISION` | `10` | Significant digits for catalog values |
-| `SUMMARY_PRECISION` | `4` | Fixed decimals for summary bounds |
-
-### Error handling
-
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `SKIP_MISSING_CATALOGS` | `true` | Skip absent `_all.cat` files (count + report) |
-| `SKIP_MALFORMED_ROWS` | `true` | Skip malformed rows (count + report) |
-
-When `SKIP_MISSING_CATALOGS=false` or `SKIP_MALFORMED_ROWS=false`, the pipeline
-fails collectively on the first missing catalog or malformed row.
-
-## Output
-
-```
-<resolved rearr output directory>/
+```text
+<resolved rearr output>/
 ├── subcat_000001.cat
 ├── subcat_000002.cat
 ├── ...
-├── subcat_NNNNNN.cat
 └── catalog_summary.txt
 ```
 
-- Each `subcat_NNNNNN.cat` contains rows sorted by Dec then RA
-- Source exposure/row are used only as deterministic tie breakers
-- The shared input header is copied
-- Existing same-name files are truncated (like the legacy pipeline)
-- Output path: if `--rearr-output-base` is absolute, use it; otherwise it's a
-  child of the dataset root. If `--rearr-output-dir` is relative, it's joined
-  to the base; if empty, defaults to the base.
+Partition IDs are one-based and zero-padded to at least six digits. Only
+non-empty partition files are written, their shared input header is copied,
+and an existing same-name file is truncated. `catalog_summary.txt` records
+global/partition counts and coordinate bounds.
 
-## Runtime Path Resolution
+After publication, the phase recursively scans the output tree for `.cat`
+files, excludes directories named `Large_Field`, sorts absolute paths, and
+writes the rearranged exposure list (default `cat_gband_ori.list`). The final
+phase uses this list when `fd_expo_list` is empty.
 
-| CLI option | Config default | Purpose |
+## Runtime paths
+
+These values live in `[process]` and may also be overridden by their CLI
+equivalents:
+
+| Runtime field | Compiled fallback | Meaning |
 |:---|:---|:---|
-| `--rearr-output-dir` | `"baked"` | Output directory name |
-| `--rearr-output-base` | `""` | Base directory (empty = dataset root) |
-| `--rearr-list-name` | `"cat_gband_ori.list"` | Rearranged expo-list filename |
-| `--rearr-list-dir` | `""` | Rearranged expo-list directory |
+| `rearr_output_directory` | `baked` | output directory or name |
+| `rearr_output_base_directory` | empty | base; empty means dataset root |
+| `rearranged_expo_list_filename` | `cat_gband_ori.list` | published list filename |
+| `rearranged_expo_list_directory` | empty | list directory |
 
-The rearranged exposure list (`cat_gband_ori.list` by default) is consumed by
-`process_fd` if `--fd-expo-list` is not set.
+An absolute output directory wins directly. Otherwise it is joined to the
+configured base, and an empty base resolves from the current dataset root.
+See [rearr/FD parameters](cpp-03c-rearr-fd-parameters.md) for the complete
+runtime and compile-time parameter map.
+
+## Compile-time defaults
+
+| Constant | Value |
+|:---|:---:|
+| `SKY_GRID_DEGREES` | `0.1` |
+| `RA_BIN_COUNT` / `DEC_BIN_COUNT` | `3600` / `1800` |
+| `SKY_TILE_COUNT` | `6480000` |
+| `TARGET_SUBCAT_ROWS` | `500000` |
+| `SUBCAT_PREFIX` / extension | `subcat_` / `.cat` |
+| `SUBCAT_ID_WIDTH` | `6` |
+| `SUMMARY_FILENAME` | `catalog_summary.txt` |
+| `OUTPUT_PRECISION` / `SUMMARY_PRECISION` | `10` / `4` |

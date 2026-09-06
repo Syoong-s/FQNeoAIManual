@@ -7,7 +7,8 @@
 | **Prime** | 17 |
 | **Function** | `ShearMeasurement::procShear(int iexpo)` |
 | **Files** | `src/process_main/ShearMeasurement.cpp`, `src/process_main/CurvatureSizeMeasurement.cpp`, `src/process_main/PointSourceStatistics.cpp`, and matching headers |
-| **Config** | `LensingConfig.hpp`: `ns`, `pixel_size`, `size_fit_rmax`, `point_stat_*`; implementation-local `PSFr_ratio=0.75f` in `ShearMeasurement::getShear` |
+| **Runtime** | `pixel_size`, Standard PSF branch and geometry settings from immutable RuntimeConfig |
+| **Build time** | `ns`, `size_fit_rmax`, `point_stat_*`; implementation-local `PSFr_ratio=0.75f` in `ShearMeasurement::getShear` |
 
 The curvature-size and point-source-statistic implementations are identical in
 Standard and Lite. Their Stage 7 integration differs only where Standard keeps
@@ -175,10 +176,15 @@ h2, cos2, sin2, parity, gal_size_T, psf_size_T, delta_chi2, orth_ext`
 
 The corresponding `LensingConfig` indices are `iid` through `iorth_ext`;
 `iid` is a historical name and Stage 7 stores normalized `poly_chi2` in that
-slot. Stage 8 computes exposure diagnostics; Stage 9
-appends that exposure's `Chi2` at zero-based `ichi2=28`, producing a 29-field
-process-main payload. With the default 18 external fields and one CCD field,
-the final `_all.cat` width is `18 + 1 + 29 = 48`.
+slot. Stage 8 computes exposure diagnostics; Stage 9 appends that exposure's
+`Chi2` at zero-based `ichi2=28`, producing a 29-field process-main payload.
+Stage 9 prefixes both the original 1-based `EXPO_NUM` and physical `ccD_NUM`.
+With the default 18 external fields, the final `_all.cat` width is
+`18 + 1 + 1 + 29 = 49`.
+
+If the point-source statistic alone is invalid, its two fields retain `-999`.
+If any complete Stage-7 row field becomes non-finite or the source/model is
+otherwise unusable, all 28 written values use the `-99999` bad-row sentinel.
 
 `process_fd` resolves all four new absolute columns. It currently stores
 `delta_chi2` and `orth_ext` in `FDData` for offline threshold calibration but
@@ -188,17 +194,12 @@ dedicated arrays.
 
 ## Focused validation
 
-Both variants expose:
-
-```bash
-make test-point-source-statistics
-```
-
-The synthetic regression covers PSF-like and fixed-beta extended sources,
+The focused `tests/PointSourceStatisticsTest.cpp` regression covers PSF-like and fixed-beta extended sources,
 brightness scaling, negative noise-subtracted power, invalid inputs, and the
-28/29-column compile-time contract. It directly tests the point-source module;
-curvature-size behavior is covered by source review/build integration rather
-than a separate focused test target.
+28/29-column compile-time contract. Compile and run it explicitly with the
+selected variant's normal include/library inputs; current Makefiles expose no
+test target. Curvature-size behavior is covered by source review/build
+integration rather than a separate focused regression.
 
 ## Tuning boundary
 

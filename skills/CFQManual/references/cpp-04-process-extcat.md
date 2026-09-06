@@ -1,119 +1,78 @@
 # process_extcat: External Catalog Repartitioning
 
-## Purpose
+## Purpose and placement
 
-`process_extcat` is the first pipeline phase. It splits raw external source
-catalogs (e.g., DES Y6 GOLD) into deterministic 0.1-degree sky tiles that
-`process_main` reads via `SOURCE_CAT`. It runs **once** before the dataset loop
-and does not require a configured dataset.
+`process_extcat` is the second optional phase. It parses raw source catalogs,
+optionally projects/reorders fields, and publishes deterministic one-degree
+tiles consumed by the external-source branch. It runs once before the dataset
+loop.
 
-## When to Run
+In Standard its output is the effective main source-catalog path. Lite keeps
+producer `[extcat].output_directory` and consumer
+`[lensing].source_cat` independent; set both when needed.
 
-- When raw catalogs need to be tiled for the first time
-- When the external catalog schema or projection changes
-- Standalone (no dataset needed): `--run-extcat true --run-init false --run-main false`
+## Source
 
-## Source Files
+- `config/ExtCatConfig.hpp`, `config/pathconfig.hpp`
+- `include/process_extcat/process_extcat.hpp`
+- `src/process_extcat/process_extcat.cpp`
+- `include/general/CatalogTileNaming.hpp`
+- `include/CatalogLayout.hpp`, `src/CatalogLayout.cpp`
 
-| File | Role |
-|:---|:---|
-| `src/process_extcat/process_extcat.cpp` | Tiler implementation |
-| `include/process_extcat/process_extcat.hpp` | Config struct, enums, API |
-| `config/ExtCatConfig.hpp` | Default values |
+## Discovery and parser controls
 
-## Processing Flow
+Input is a directory of regular files. Discovery is recursive by default;
+`filename_tokens` are case-sensitive basename-substring filters combined by
+OR. Files and byte-range jobs are ordered deterministically.
 
-1. **Discover inputs** (rank 0): Scan `EXTCAT_INPUT_DIRECTORY` for files matching
-   `EXTCAT_FILENAME_TOKENS` (OR matching). Recursive if `EXTCAT_RECURSIVE`.
-2. **Validate config**: Canonicalize paths, reject unsafe overlap (output
-   must not equal or be nested below input), validate column mappings and
-   task size.
-3. **Process newline-aligned byte ranges**: Each MPI rank processes a
-   `EXTCAT_CHUNK_MIB`-sized byte range of each input file. Rows are split on
-   newline boundaries so no row is corrupted across ranks.
-4. **Optional column projection**: If `EXTCAT_USE_EXPLICIT_COLUMNS=true`, emit
-   only the columns listed in `EXTCAT_INPUT_COLUMNS_ONE_BASED` in that order.
-   Otherwise, pass through all raw fields in place.
-5. **Publish deterministic tiles**: Write one-degree sky tiles to
-   `EXTCAT_OUTPUT_DIRECTORY`. Tile filenames match
-   `gen_src_cat/query_y6gold_sync_mp_v2.py` output.
+Supported delimiters are automatic, whitespace, comma, and tab. Header mode is
+automatic, present, or absent. Malformed rows either fail the phase or are
+skipped. `chunk_mib` (default 64) controls newline-aligned MPI byte-range
+tasks.
 
-## Configuration
+The output directory must not equal or lie below the input directory. Existing
+output may be `fail` or `overwrite`. Publication uses staged shards and
+rollback so a failed merge does not intentionally leave a mixed tile set.
 
-All parameters are in `ExtCatConfig.hpp` and overridable via CLI. See
-[cpp-03a-runtime-parameters.md](cpp-03a-runtime-parameters.md) for the full runtime/extcat table.
+## Column projection and named fields
 
-### Key parameters
+Pass-through mode expects `total_columns` fields (default 18). Explicit mode
+emits `input_columns` in the configured order. All configured identities are
+raw one-based column numbers.
 
-| Parameter | CLI | Default | Purpose |
-|:---|:---|:---:|:---|
-| `EXTCAT_INPUT_DIRECTORY` | `--extcat-input` | `""` | Raw catalog root |
-| `EXTCAT_OUTPUT_DIRECTORY` | `--extcat-output` | `= SOURCE_CAT` | Tile output (also sets `SOURCE_CAT`) |
-| `EXTCAT_FILENAME_TOKENS` | `--extcat-contains` | `{}` | Basename filters (repeatable, OR) |
-| `EXTCAT_DELIMITER` | `--extcat-delimiter` | `auto` | `auto`/`whitespace`/`comma`/`tab` |
-| `EXTCAT_HEADER_MODE` | `--extcat-header` | `auto` | `auto`/`present`/`absent` |
-| `EXTCAT_USE_EXPLICIT_COLUMNS` | `--extcat-columns` | `false` | Enable column projection |
-| `EXTCAT_INPUT_COLUMNS_ONE_BASED` | `--extcat-columns` | `{1..18}` | Projection order |
-| `EXTCAT_RA_COLUMN_ONE_BASED` | `--extcat-ra-column` | `5` | Raw RA position |
-| `EXTCAT_DEC_COLUMN_ONE_BASED` | `--extcat-dec-column` | `6` | Raw Dec position |
-| `EXTCAT_ZP_COLUMN_ONE_BASED` | `--extcat-zp-column` | `17` | Raw redshift position |
-| `EXTCAT_CHUNK_MIB` | `--extcat-chunk-mib` | `64` | MPI byte-range task size |
-| `EXTCAT_MALFORMED_POLICY` | `--extcat-malformed` | `fail` | `fail`/`skip` |
-| `EXTCAT_EXISTING_POLICY` | `--extcat-existing` | `fail` | `fail`/`overwrite` |
+RA, Dec, and ZP are mandatory. The five magnitudes are optional: zero or
+projection omission means absent. Named fields must be distinct and in range.
+An explicit projection must retain each mandatory raw identity.
 
-## Column Projection
+The startup `CatalogLayout` converts raw identities to effective projected
+positions and derives every downstream offset. Never keep a historical absolute
+FD/rearr column alongside a changed projection.
 
-Two modes:
+## Tiling and output
 
-### Pass-through (default)
+Coordinates must lie in RA [0,360] and Dec [-90,90]; exactly RA=360 wraps to
+zero and Dec=90 enters the final band. The default build-time prefix is
+`SOURCE_CAT_TILE_PREFIX="extern_"`. Names use the shared one-degree grammar,
+for example:
 
-`EXTCAT_USE_EXPLICIT_COLUMNS=false`. All raw fields are preserved in place. The
-output schema width is `EXTCAT_TOTAL_COLUMNS` (18 for DES Y6 GOLD).
-`process_main` reads RA/Dec/ZP at their configured positions directly.
+`extern_RA_007_008_Dec_m03_m02.dat`
 
-### Explicit projection
+Each tile begins with a commented projected header (`# ...`) followed by
+space-separated projected rows. The 0.1-degree grid belongs to
+`process_rearr`; it is not the producer tile size.
 
-`EXTCAT_USE_EXPLICIT_COLUMNS=true` (set by passing `--extcat-columns`).
-Output contains exactly the columns listed in `EXTCAT_INPUT_COLUMNS_ONE_BASED`,
-in that order. The reader auto-maps each raw index to its position in the
-projection list. The required fields (RA, Dec, ZP) must appear in the
-projection.
+## Runtime controls
 
-**Example:** `--extcat-columns 5,3,4,1` writes raw columns 5, 3, 4, 1 as
-output columns 1-4. If RA is raw column 5, it becomes output column 1.
+Use `[extcat]` for the complete configuration. CLI provides input/output,
+filename tokens, recursion, delimiter, header mode, projection, RA/Dec/ZP,
+chunk size, malformed policy, and existing policy. Magnitude fields,
+`total_columns`, and the explicit-coordinate flag are INI-only.
 
-## Delimiter and Header Detection
+A standalone run must disable the other five phases. See
+`cpp-03a-runtime-parameters.md` for exact keys and list-replacement rules.
 
-- **`auto` delimiter**: chooses comma when present, otherwise tab when present,
-  otherwise whitespace.
-- **`auto` header**: recognizes case-insensitive `ra`/`dec` column names and
-  can classify the leading record as a header. Leading blank and `#` comment
-  lines are always skipped.
-- **`present`**: requires a header row.
-- **`absent`**: treats all records as data.
+## Validation boundary
 
-## Output
-
-Tiles are written to `EXTCAT_OUTPUT_DIRECTORY` (which defaults to
-`LensingConfig::SOURCE_CAT`, so `process_extcat` writes where `process_main`
-reads). Each tile covers a 0.1° × 0.1° sky region. Filenames match the Python
-`gen_src_cat` tool output.
-
-If `process_extcat` fails, no later phase starts (the failure is collective).
-
-## External Catalog Generation
-
-Raw catalogs can also be generated from the DES Y6 GOLD database using the
-`gen_src_cat/` Python tool:
-
-```bash
-cd gen_src_cat
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install numpy pyvo
-python query_y6gold_sync_mp_v2.py
-```
-
-Review sky bounds, row limit, output directory, and query concurrency before
-running. Set the primary `SOURCE_CAT` path in `LensingConfig.hpp`, or pass
-`--extcat-output`; `EXTCAT_OUTPUT_DIRECTORY` follows that value.
+This phase normalizes catalog syntax and field order; it does not generate the
+survey catalog upstream or decide scientifically correct column identities.
+Confirm the raw survey schema before configuring projection and named fields.

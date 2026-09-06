@@ -3,44 +3,56 @@
 ## Stage 9: Catalog Combination
 
 | | |
-|:---|:---|
-| **Prime** | 23 (requires Stage 8, prime 19) |
-| **Function** | `CatalogCombiner::procComb(int iexpo)` |
-| **Files** | `src/process_main/CatalogCombiner.cpp`, `include/process_main/CatalogCombiner.hpp` |
-| **Config** | `LensingConfig.hpp`: `chi2_thresh`, `g1_c`, `g2_c`, `ext_cat`, column indices |
+|---|---|
+| Prime | 23; requires Stage 8 (19) |
+| Entry | `CatalogCombiner::procComb(int iexpo)` |
+| Files | `CatalogCombiner.cpp/.hpp` |
+| Runtime | `ext_cat`, RuntimeConfig/CatalogLayout, physical identities |
+| Build time | `chi2_thresh=0.1`, `g1_c=0`, `g2_c=0`, payload indices |
 
-### What it does
+## Flow
 
-For each exposure:
-1. Read all per-chip Stage 7 shear catalogs (28 fields)
-2. Apply quality cuts:
-   - `chi2_thresh`: reject exposures with high PSF chi2
-   - Reject rows with out-of-range `i_imax`/`i_jmax` or invalid `poly_chi2`
-3. Apply the active-branch shear correction. **Current default `ext_cat=1` sets local `g1c=g2c=0`, so the correction equations are an identity; the nonzero `LensingConfig::g1_c/g2_c` expression is commented out in this branch.** The `ext_cat=0` branch uses `gf + g_c`.
-4. Merge all chips into one per-exposure catalog
-5. Write `result/<EXPO>_all.cat`
+For each exposure and valid-norm physical CCD:
 
-### `_all.cat` row format
+1. Resolve Stage-7 shear and optional original-catalog paths directly from
+   `<exposure>_<CCDNUM>`.
+2. In the external branch, count both physical files, retry both once after a
+   mismatch, and freeze a paired data-row count.
+3. Treat a one-line shear file as a valid header-only zero-row sentinel; a
+   zero-line or unreadable file is fatal.
+4. Read original and shear rows in lockstep. Empty, incomplete, mismatched, or
+   unexpectedly short paired input is fatal.
+5. Reject peak coordinates outside the stamp and bad-row `poly_chi2`
+   sentinels; reject the exposure when Chi2 exceeds 0.1.
+6. Apply the active calibration branch and write the per-exposure result.
 
-Each row has `EXTCAT_TOTAL_COLUMNS + 1 + ichi2` fields:
-- External catalog fields (18 in pass-through mode)
-- 1 CCD_NUM field
-- 29 process-main fields (28 Stage 7 columns + exposure chi2)
+A paired original row is consumed before scientific rejection so filtering one
+source cannot shift subsequent external fields.
 
-Default total width: `18 + 1 + 29 = 48` columns. The four Stage 7 additions
-immediately before exposure `Chi2` are `gal_size_T`, `psf_size_T`,
-`delta_chi2`, and `orth_ext`. Catalog combination preserves them and does not
-apply a fixed point-source-statistic cut.
+## Complete row schema
 
-### Key sub-functions
+External mode writes:
 
-| Function | Purpose |
-|:---|:---|
-| `procComb` | Stage 9 main entry |
-| `combineExpoCatalog` | Merge per-chip catalogs into per-exposure `_all.cat` |
+`external fields + EXPO_NUM + ccD_NUM + 28 Stage-7 fields + Chi2`
 
----
+`EXPO_NUM` is the original 1-based exposure index and `ccD_NUM` is the
+physical CCD suffix, not list position. With the default 18-field prefix the
+zero-based positions are external 0..17, exposure 18, CCD 19, Stage-7 base 20,
+and Chi2 48: 49 fields total.
 
-## Calibration branch warning
+Explicit projection changes the external width, so readers use CatalogLayout.
+Standard `ext_cat=0` writes the fixed 31-field
+`EXPO_NUM + ccD_NUM + 29 payload` row. Historical 48/30-field products are
+incompatible with rearrangement and FD.
 
-Do not change `g1_c`/`g2_c` expecting the default external-catalog path to respond: with current `ext_cat=1`, `CatalogCombiner::combineExpoCatalog` explicitly initializes the local correction to zero. Inspect and modify the active branch if the intended behavior is to apply those constants.
+The final four Stage-7 fields before Chi2 are `gal_size_T`,
+`psf_size_T`, `delta_chi2`, and `orth_ext`. Combination preserves them
+and applies no point-source-statistic cut.
+
+## Calibration warning
+
+The external branch initializes local `g1c=g2c=0`; current
+`LensingConfig::g1_c/g2_c` values are also zero and are not read into that
+branch. The non-external branch uses `gf + g_c`. Modify and test the active
+branch rather than changing constants under the assumption that external rows
+will respond.

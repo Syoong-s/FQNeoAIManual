@@ -3,45 +3,47 @@
 ## Stage 1: Pre-processing
 
 | | |
-|:---|:---|
-| **Prime** | 2 |
-| **Function** | `PreProcess::preProcess(int iexpo)` |
-| **Files** | `src/process_main/PreProcess.cpp`, `include/process_main/PreProcess.hpp` |
-| **Config** | `LensingConfig.hpp`: `CCD_split`, `blocksize`, `nct`, `ncx`, `include_Mask`, `include_FLAT`, `sig_*` |
+|---|---|
+| Prime | 2 |
+| Entry | `PreProcess::preProcess(int iexpo)` |
+| Files | `PreProcess.cpp/.hpp`, `FitsIO.cpp/.hpp`, `Universalblock.cpp/.hpp` |
+| Runtime | Standard mask/flat modes and paths, `ccd_split`, astrometry path/layout |
+| Build time | background, sigma, threshold, artifact, and stamp constants |
 
-### What it does
+### Flow
 
-For each chip in the exposure:
-1. Read the Science image and (if `include_Mask`) the DQ mask
-2. Estimate and subtract the background (`setBackground`)
-3. Apply optional super-flat (`include_FLAT=1`, Standard only)
-4. Normalize noise to a uniform sigma plane (`setSig`)
-5. Build a defect/weight map (`locateDefects`, `mergeDefects`, `maskSourceRegions`)
-6. Detect stripes, stellar halos, and dents
-7. Match Gaia stars for astrometry (Gaia branch only)
-8. Write `Norm/`, `cat_Orig/`, weight maps
+For each physical-CCD Science image:
 
-### Key sub-functions
+1. Read image axes/WCS dynamically.
+2. Resolve optional flat/mask filenames from physical `CCDNUM`.
+3. Read/apply configured DQ and flat masks before background estimation.
+4. Fit and subtract a robust background independently over the configured
+   amplifier geometry.
+5. Fit, validate, and immediately apply the mode-bar noise plane.
+6. Locate/merge defects and mask sources, stripes, stellar halos, and dents.
+7. Query the selected Gaia layout and create astrometric candidate data.
+8. Write the normalized FITS product and its background/sigma coefficients.
 
-| Function | Purpose |
-|:---|:---|
-| `chipPreProcess` | Per-chip driver |
-| `setBackground` | Block-based background estimation |
-| `flattenChip` | Flatten the chip background |
-| `setSig` | Estimate/validate/apply noise-sigma plane (the mode-bar estimator) |
-| `locateDefects` | Find defective pixels |
-| `mergeDefects` | Merge defect maps |
-| `detectStripes` / `detectStellarHalo` / `detectDent` | Detect artifacts |
+`include_mask=2/3` reads the initializer's per-chip DQ product.
+`include_flat=1` and legacy flat-mask paths exist only in Standard.
 
-### The `Set_Sig` mode-bar noise estimator
+### Background and sigma behavior
 
-This is the F6 mode-bar estimator (mirrors Fortran `sig_para.inc`). It:
-1. Obtains robust block seeds
-2. Finds the sky mode and lower-side width
-3. Performs two symmetric clipped plane fits
-4. Validates the final plane (`sig_max_plane_ratio`, `sig_plane_min`)
-5. Normalizes the amplifier immediately using `sig_scale`
+The background estimator uses a deterministic rough bilinear prediction,
+weight-valid residual blocks, clipping, and a final plane validation. The sigma
+estimator follows the F6 mode-bar sequence: robust block seeds, sky mode,
+lower-side width, two symmetric clipped plane fits, four-corner positivity/
+range validation, then division by `sqrt(plane/2)`. The active calibration is
+`sig_scale_s2=1.027786`.
 
-The active scale is `sig_scale = sig_scale_s2 = 1.027786` (Stage-2 calibration).
+The private sigma mask is not reused as the published defect mask. Background
+and sigma coefficients stored in the norm header must match the values actually
+applied to the image.
 
----
+### Invalid and required inputs
+
+An unreadable Science image or processing failure publishes the explicit invalid
+norm sentinel expected by downstream gates. Downstream stages skip that chip.
+A norm path that is absent, unreadable, or malformed is a fatal required-input
+error. Required configured DQ/flat dimension or read failures mark Stage 1
+invalid rather than silently continuing with fabricated data.

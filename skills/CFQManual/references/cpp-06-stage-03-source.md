@@ -1,33 +1,46 @@
 # process_main Detailed Stage Reference
 
-## Stage 3: Source Detection
+## Stage 3: Source Detection and Noise Products
 
 | | |
-|:---|:---|
-| **Prime** | 5 |
-| **Function** | `SourceExtractor::procSource(int iexpo)` |
-| **Files** | `src/process_main/SourceExtractor.cpp`, `include/process_main/SourceExtractor.hpp` |
-| **Config** | `LensingConfig.hpp`: `source_thresh`, `core_thresh`, `deblending`, `ext_cat`, `n_neighbor` |
+|---|---|
+| Prime | 5 |
+| Entry | `SourceExtractor::procSource(int iexpo)` |
+| Files | `SourceExtractor.cpp/.hpp`, `ImageProcessing.cpp/.hpp`; Standard `NoiseCovariance.cpp/.hpp` |
+| Runtime | external-source/deblend/flat branches in Standard, `ccd_split`, catalog paths/layout |
+| Build time | detection thresholds, stamp geometry, `NstampType`, noise-quality controls |
 
-### What it does
+### Flow
 
-For each chip:
-1. Detect sources above `source_thresh` (SNR)
-2. Deblend overlapping sources (`deblending=1`)
-3. Classify star candidates (size-magnitude locus)
-4. If `ext_cat=1`: match detected sources to the external catalog (RA/Dec)
-5. Build per-chip source catalogs and star candidate lists
+For each chip with a valid Stage-1 norm:
 
-### Key sub-functions
+1. Read the Science image and norm map; dimensions must match.
+2. Reconstruct/subtract the Stage-1 background model where required.
+3. Detect sources above `source_thresh=2` with cores above
+   `core_thresh=4`.
+4. Standard optionally deblends; Lite always uses the retained deblending path.
+5. Standard can build an internal source catalog; the default and Lite match
+   runtime CatalogLayout RA/Dec/ZP fields from external one-degree tiles.
+6. Extract source stamps and a noise product using the selected path.
+7. Publish source metadata/stamps and star-candidate products.
 
-| Function | Purpose |
-|:---|:---|
-| `chipProcessSource` | Per-chip driver |
-| `deBlending` | Separate overlapping sources |
-| `genSourceExtCatalog` | Build source catalog from external catalog match |
-| `genSourceCatalog` | Build source catalog without external match (Standard only) |
-| `genStarCandidate` / `genStarCandidateDirect` | Identify star candidates |
-| `findNoise` / `checkSource` | Validate detections |
-| `generateGalCatFileName` | Derive catalog filename from RA/Dec |
+Missing optional sky tiles may yield no matches, but missing/unreadable required
+chip/norm/product inputs use the MPI failure path. An explicitly invalid norm
+skips the chip.
 
----
+### Noise paths
+
+`NstampType=1` selects a physical blank noise stamp. Candidate acceptance uses
+fixed geometry, amplifier, mask, local-sigma, MAD, and positive-tail gates, then
+takes the first complete passing candidate in the deterministic randomized
+search. It does not rank candidates by peak, MAD, RMS, or mask fraction.
+
+Standard `NstampType=2` estimates signed local masked covariance power from a
+same-amplifier outer shell, excludes the central source/neighbor region, fits
+one plane, retains short lags, validates pair counts/sigma/negative power/
+imaginary residuals, and can synthesize correlated fill. This branch and
+`NoiseCovariance` are physically absent from Lite; Lite retains Type 1.
+
+`ngal_max=2000` and `nstar_max=1000` are vector reservation hints, not
+catalog caps. `n_user_max=200` remains a deliberate bright-detection
+astrometric selection limit.

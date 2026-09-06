@@ -1,42 +1,47 @@
 # Parameter Tuning Guide: Goal → Exact Knob
 
-Use this file when the user describes a desired behavior rather than naming a symbol. First identify the affected phase/stage, then load the corresponding detailed parameter reference and verify the current source symbol in the selected variant.
+Start with the smallest row below, then verify the selected variant's live
+definition and consumer before changing a value.
 
-## Decision table
-
-| Goal / symptom | First parameters or code to inspect | Scope / warning |
+| Goal / symptom | First setting or code to inspect | Mutability / warning |
 |---|---|---|
-| Run or skip a top-level phase | CLI `--run-extcat/init/main/rearr/fd` | Runtime, no rebuild |
-| Change science/DQ/output roots or dataset prefix | CLI `--science-root`, `--dq-root`, `--output-root`, `--dataset` | Runtime, no rebuild |
-| Change which numerical stages execute | `LensingConfig::PROCESS_stage` | Compile-time; Stage 9 (23) requires Stage 8 (19) |
-| Change source/star detection sensitivity | `source_thresh`, `core_thresh`, `area_thresh`, `SNR_PSF`, source-extractor implementation | Compile-time; inspect Stage 3 before changing |
-| Change postage-stamp / FFT size | `ns` plus all derived dimensions and I/O assumptions | High-impact compile-time change; inspect stages 3–7 |
-| Change PSF model family | Standard: `PSF_type`, `PSF_Ms`; Lite is frozen to local polynomial, no PCA | Do not “unfreeze” Lite by editing one constant |
-| Change local PSF fit complexity | `npl`, `nstar_min_local`; inspect `PSFModel` fit basis | Rebuild; ensure enough stars for number of coefficients |
-| Enable PCA/multi-scale PSF | Standard `PSF_Ms=1`, PCA parameters | Standard only; requires `PSFRecons.cpp` path |
-| Change galaxy/star Fourier smoothing | `gal_smooth`, `star_smooth` | Both currently default to 0/2 respectively; rebuild |
-| Change Set_Sig background/noise behavior | `sig_*` constants in `LensingConfig.hpp` + `PreProcess` | Scientific calibration-sensitive; change as a group only with validation |
-| Change FQ PSF-radius window | local `PSFr_ratio=0.75f` in `ShearMeasurement::getShear` | Not a config constant |
-| Change the low-frequency curvature-size fit scale | `size_fit_rmax` + `measurePowerCurvatureSize` | Compile-time; changes both `gal_size_T` and `psf_size_T`; validate positivity/invalid fraction |
-| Tune point-source versus extended-template separation | `point_stat_beta`, then `point_stat_k_frac` | Compile-time; calibrate offline on labeled survey data and rebuild; do not fit `beta` per source |
-| Change point-statistic numerical rejection | `point_stat_eps`, `point_stat_min_corr` | Numerical guards, not science cuts; inspect invalid rate before changing |
-| Change rearranged subcatalog size | `TARGET_SUBCAT_ROWS` | Compile-time; affects k-d partition count, not sky-grid resolution |
-| Change rearrangement sky resolution | `SKY_GRID_DEGREES`, `RA_BIN_COUNT`, `DEC_BIN_COUNT` together | Preserve consistency among the three |
-| Change FD spatial bin count/range | `fd_num`, `gf_lim` | Compile-time; affects output and fitting arrays |
-| Change FD estimator | `FD_STATIC_MODE` | `PDF_SIGMA`, `PDF_JACK`, `SWSE_JACK` |
-| Change FD star-cut model | `FD_PER_EXPOSURE_STAR_BAR`, star histogram/clip parameters | Compile-time; inspect `StarCutCalculator` |
-| Change external catalog width/order | CLI explicit projection when possible; otherwise `ExtCatConfig` + downstream layout | Prefer runtime projection for dataset-specific layouts |
+| Run or skip a phase | `[process].run_process_*` or matching CLI | Runtime. Six phases include astrocat. |
+| Change archive/output/dataset | `[init]` or initializer CLI | Runtime. |
+| Change main stage set | `[lensing].process_stage` | Runtime INI; Stage 9 requires 8. |
+| Generate/consume Gaia one-degree tiles | astrocat output + lensing astrometry path/layout | Runtime; producer and consumer paths are independent. |
+| Generate/consume external tiles | extcat output; Lite also lensing source path | Runtime; Standard couples these, Lite does not. |
+| Change external width/order | extcat explicit projection and named raw fields | Runtime; keep RA/Dec/ZP and an FD magnitude. |
+| Change detector geometry | `pixel_size/nmax_chip/chipnx/chipny/ccd_split` | Runtime INI. Stage 1 still reads FITS axes. |
+| Change Standard science branch | `astrometry_trivial/include_flat/include_mask/ext_cat/ext_psf/deblending/psf_type/psf_ms` | Runtime INI; keys are rejected by Lite. |
+| Change source sensitivity | `source_thresh/core_thresh/area_thresh/SNR_PSF` + Stage 3 | Build time; validate completeness/false detections. |
+| Change blank-noise quality | `noise_*ratio*, noise_tail_*, noise_max_mask_fraction` | Build time; do not add ranking bias. |
+| Enable covariance noise | Standard `NstampType=2` and covariance controls | Standard only; test power and correlated decoration. |
+| Change stamp/FFT size | `ns` plus derived dimensions and I/O | High-impact rebuild across stages 3–7. |
+| Change PSF grouping | Standard `PsfGroupingType`, KNN/group thresholds | Build time; Lite's sole path is fixed. |
+| Enable PRESS removal | `psf_press_rejection_enabled` | Build time; Standard false, Lite true. Preserve transactional refit safeguards. |
+| Change local PSF fit | `npl/nstar_min_local` and Stage 5 basis | Build time; retain enough stars. |
+| Enable PCA/multi-scale | Standard `psf_ms=1` plus PCA settings | INI selects branch, compiled constants tune it; absent in Lite. |
+| Change Fourier smoothing | `[lensing].gal_smooth/star_smooth` | Runtime INI. |
+| Change FQ PSF radius | local `PSFr_ratio=0.75f` in `getShear` | Implementation edit + rebuild. |
+| Change curvature scale | `size_fit_rmax` | Build time; measure invalid/positive distributions. |
+| Tune point/extended separation | `point_stat_beta`, then `point_stat_k_frac` | Build time; calibrate offline on labels. |
+| Change rearr partition size | `TARGET_SUBCAT_ROWS` | Build time; not the 0.1-degree counting grid. |
+| Change rearr sky grid | `SKY_GRID_DEGREES/RA_BIN_COUNT/DEC_BIN_COUNT` | Build time; preserve consistency. |
+| Change FD bins/range | `fd_num/gf_lim` | Build time. |
+| Change FD estimator/star model | `FD_STATIC_MODE/FD_PER_EXPOSURE_STAR_BAR` | Build time. |
 
-## Value-selection protocol
+## Selection protocol
 
-1. Translate the requested outcome into a measurable effect (e.g. more faint detections, fewer PSF stars, smaller subcatalogs, more FD bins).
-2. Identify the phase/stage that directly produces that effect; do not tune a downstream threshold to compensate for an upstream defect without evidence.
-3. Classify each candidate as **runtime**, **compile-time config**, or **implementation literal/algorithm**.
-4. Check coupling constraints and array/layout invariants before changing a value.
-5. Prefer one minimal change at a time when the effect is uncertain; preserve a baseline configuration for comparison.
-6. Validate with the smallest representative dataset that exercises the changed branch, then scale out.
-7. Report the exact file, symbol, old value, new value, expected direction of effect, and whether rebuilding is required.
+1. Define a measurable desired effect.
+2. Change the phase that directly produces it rather than compensating
+   downstream without evidence.
+3. Classify each candidate as CLI, INI, header-only, or implementation-local.
+4. Check Standard/Lite availability, derived values, schema, and producer/
+   consumer coupling.
+5. Preserve a baseline and change one uncertain factor at a time.
+6. Validate on the smallest representative dataset, then scale out.
+7. Report file/symbol, old/new value, expected direction, rebuild requirement,
+   and the observation that would reject the change.
 
-## Before changing a value
-
-When pipeline source code is available, locate the named symbol in the selected variant and confirm its current definition, direct couplings, and consumers before applying a change.
+Do not treat numerical guards as science cuts, reservation hints as hard
+capacities, or historical absolute catalog columns as a current schema.

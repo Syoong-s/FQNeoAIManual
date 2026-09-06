@@ -1,23 +1,24 @@
 # process_main Detailed Stage Reference
 
-## Stage 4: FFT Stage 1 (Stars)
+## Stage 4: Star Power Spectra
 
 | | |
-|:---|:---|
-| **Prime** | 7 |
-| **Function** | `FourierTransformSt1::procFourierTSt1(int iexpo)` |
-| **Files** | `src/process_main/FourierTransformSt1.cpp`, `include/process_main/FourierTransformSt1.hpp` |
-| **Config** | `LensingConfig.hpp`: `ns`, `ext_PSF` |
+|---|---|
+| Prime | 7 |
+| Entry | `FourierTransformSt1::procFourierTSt1(int iexpo)` |
+| Files | `FourierTransformSt1.cpp/.hpp`, `ImageProcessing.cpp/.hpp` |
+| Runtime | Standard `ext_psf`, `star_smooth` |
+| Build time | `ns=64` and numerical power-processing settings |
 
-### What it does
+For each retained star candidate, Stage 4 reads the Stage-3 stamp/noise product,
+computes the normalized shifted Fourier power, subtracts prepared noise power,
+applies configured signed-safe smoothing, removes the outer-edge mean, and
+writes the star-power cube consumed by Stage 5.
 
-For each star candidate:
-1. Extract a `ns × ns` stamp centered on the star
-2. Compute the 2D FFT power spectrum
-3. Subtract noise power
-4. Regularize (suppress high-frequency noise)
-5. Write the star power spectrum for Stage 5 PSF modeling
+Stamp-cube shape and required input reads are validated. Missing, unreadable, or
+shape-incompatible required products abort the MPI job; a chip with an explicit
+invalid Stage-1 norm is skipped.
 
-In Standard, `ext_PSF=1` bypasses the normal star-power path (`FourierTransformSt1` contains an early-return branch). The external PSF image itself is consumed later by Stage 7 (`ShearMeasurement`) from `PSF_PATH/PSF.fits`; do not implement external-PSF changes here without tracing that Stage 7 branch.
-
----
+In Standard, `ext_psf=1` bypasses the normal star-power path. The external PSF
+image is consumed later by the retained Standard shear/model branches; trace
+Stage 5 and Stage 7 before changing that mode. Lite has no external-PSF branch.

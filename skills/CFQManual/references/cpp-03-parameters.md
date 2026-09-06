@@ -1,14 +1,21 @@
 # Parameter Router: Choose the Smallest Detailed Reference
 
-Use this file only to decide which parameter document to load. Do not load every parameter reference unless the task spans multiple configuration domains.
-
-| User task | Load |
+| Question | Load |
 |---|---|
-| Phase switches, CLI options, input/output roots, external catalog parser, dataset defaults | [cpp-03a-runtime-parameters.md](cpp-03a-runtime-parameters.md) |
-| `process_main` scientific/numerical constants, stage bitmask, PSF, stamps, thresholds, noise estimator, column indices | [cpp-03b-main-parameters.md](cpp-03b-main-parameters.md) |
-| Rearrangement layout or FD-test statistics/cuts/binning | [cpp-03c-rearr-fd-parameters.md](cpp-03c-rearr-fd-parameters.md) |
-| User describes an outcome and asks which parameter(s) to change | [cpp-03d-tuning-guide.md](cpp-03d-tuning-guide.md), then the relevant detailed file above |
+| Phase switches, INI/CLI paths, astrocat/extcat parsing, initializer datasets | `cpp-03a-runtime-parameters.md` |
+| `process_main` runtime lensing fields or fixed numerical constants | `cpp-03b-main-parameters.md` |
+| Rearrangement schema/partitioning or FD statistics/cuts | `cpp-03c-rearr-fd-parameters.md` |
+| Desired outcome but no parameter name | `cpp-03d-tuning-guide.md` plus one file above |
 
-## Runtime versus compile-time rule
+## Mutability rule
 
-There is **no single precedence chain across all configuration headers**. `main.cpp` constructs `ProcessConfig::RuntimeOptions` from compiled defaults and CLI options override only fields represented in that struct. Scientific constants such as `LensingConfig::PROCESS_stage`, `ns`, PSF controls, and most `FDConfig` values remain compile-time and require a rebuild. Always check whether a requested symbol is a `RuntimeOptions` field before promising a no-rebuild change.
+Runtime precedence is `compiled defaults < INI < CLI`, but CLI is not an
+interface to every RuntimeConfig field. Confirm all three questions:
+
+1. Does the selected variant expose the field in `RuntimeConfig`?
+2. Is it settable through INI, CLI, or both?
+3. Does Lite retain the underlying branch?
+
+Values absent from RuntimeConfig require a source/header edit and rebuild.
+`cpp_Lite/Initialize.hpp` owns its ordinary compiled defaults; Standard
+normally owns them in `config/*.hpp` and `config/pathconfig.hpp`.

@@ -1,225 +1,172 @@
 # process_main Scientific & Numerical Parameters
 
-These values live primarily in `config/LensingConfig.hpp`. Most are compile-time and require recompilation. One important exception is the mutable `LensingConfig::SOURCE_CAT`: `main.cpp` assigns it from `RuntimeOptions::extcat_output_directory`, so `--extcat-output` changes the effective source-catalog tile path at runtime. In `cpp_Lite`, eight Standard branch selectors were removed from the code and cannot be re-enabled by merely adding the constant back.
+## Runtime lensing configuration
 
-## LensingConfig.hpp - Scientific & Numerical Constants
+Runtime values are copied from compiled defaults, overridden by
+`[lensing]`, validated, and frozen before any phase executes.
 
-This header contains the main scientific/numerical controls. Treat `constexpr` symbols as compile-time (rebuild required); treat mutable `SOURCE_CAT` separately as described above. The numerical constants correspond broadly to the legacy Fortran parameter blocks.
+| INI key | Standard default | Lite default / availability | Meaning |
+|---|---:|---|---|
+| `process_stage` | 223092870 | same | Prime-product stage selector. |
+| `astrometry_trivial` | 0 | removed; Gaia only | Standard: 0 Gaia, 1 identity. |
+| `astrometry_cat_type` | 1 | removed; one-degree layout fixed | Standard: 1 legacy large tiles, 2 one-degree tiles. |
+| `include_flat` | 0 | removed; no flat | Standard optional super-flat. |
+| `include_mask` | 2 | removed; per-chip DQ fixed | Standard mask mode 0/1/2/3. |
+| `astrometry_cat` | compiled path | `Initialize::ASTROMETRY_CAT` | Main Gaia catalog directory. |
+| `source_cat` | not a separate field; extcat output is used | `Initialize::SOURCE_CAT_DEFAULT` | Lite main external-catalog directory. |
+| `flat_path` | compiled path | removed | Standard flat root. |
+| `psf_path` | `hahahaha` | removed | Standard external-PSF root. |
+| `ext_cat` | 1 | removed; external fixed | Standard source mode. |
+| `ext_psf` | 0 | removed; frame stars fixed | Standard PSF input mode. |
+| `ccd_split` | 2 | `Initialize::CCD_split` | 1 whole chip, 2 amplifier halves. |
+| `deblending` | 1 | removed; enabled | Standard deblend switch. |
+| `psf_type` | 1 | removed; local polynomial | Standard: 1 local, 2 hybrid. |
+| `psf_ms` | 0 | removed; no PCA | Standard multi-scale/PCA switch. |
+| `gal_smooth` | 0 | 0 | Galaxy power smoothing mode/radius. |
+| `star_smooth` | 2 | 2 | Star power smoothing mode/radius. |
+| `pixel_size` | 0.2628 | same | Arcsec per pixel. |
+| `nmax_chip` | 62 | `Initialize::N_CCD` | Effective CCD count/fallback. |
+| `chipnx` | 2046 | same | Effective physical CCD width. |
+| `chipny` | 4094 | same | Effective physical CCD height. |
 
-### 4a. Stage control
+These fields are INI-selectable but do not have individual CLI spellings.
+Use CLI for workflow/catalog/initializer overrides and INI for lensing.
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `PROCESS_stage` | `223092870` | Stage bitmask (product of primes 2·3·5·7·11·13·17·19·23) |
-| `ASTROMETRY_trivial` | `0` (Std only; Lite=0) | 0=Gaia astrometry, 1=trivial (identity) |
-| `include_FLAT` | `0` (Std only; Lite=0) | 0=no super-flat, 1=enable using `FLAT_PATH` |
-| `include_Mask` | `2` (Std only; Lite=2) | 0=none, 1=legacy, 2=per-chip DQ mask, 3=legacy+DQ |
+Standard compiled path defaults live in `config/pathconfig.hpp`. Lite's
+ordinary defaults live in `Initialize.hpp`; its producer outputs default
+empty and are intentionally independent from main catalog inputs.
 
-### 4b. Image / CCD size
+## Fixed geometry, capacity, and detection settings
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `npx` | `3000` | Nominal CCD width (px) |
-| `npy` | `5000` | Nominal CCD height (px) |
+Unless represented in the table above, these values are build-time constants in
+`config/LensingConfig.hpp`.
 
-There is no `strl` path limit in the live C++ main pipeline. The former
-`strl=150` declaration was unused and has been removed. Main paths use
-`std::string`; their practical limits come from the filesystem and the selected
-I/O library. The separate initializer compatibility guard defaults to 150 and
-is configured with `--f77-max-path` (see
-[cpp-05-process-init.md](cpp-05-process-init.md)).
+| Symbol | Current value | Contract |
+|---|---:|---|
+| `saturation_thresh` | 25000.0 | Saturated-pixel threshold. |
+| `include_BGsub` | 1 (Standard) | Subtract fitted science background. |
+| `nct`, `ncx` | 12, 3 | Background polynomial rectangle layout. |
+| `ns` | 64 | Stamp/Fourier side. |
+| `chip_margin` | 8 | Expanded extraction margin. |
+| `nl_2`, `nl` | 40, 80 | Derived expanded half/full sizes. |
+| `flag_thresh` | 3 | Accepted extraction flag threshold. |
+| `dz_thresh` | 0.1 | Catalog matching redshift tolerance. |
+| `n_user_max` | 200 | Bright detections used by astrometric pattern matching; a scientific selection limit. |
+| `ngal_max` | 2000 | Initial galaxy-vector reservation, not a hard cap. |
+| `nstar_max` | 1000 | Initial star-vector reservation, not a hard cap. |
+| `src_npara` | 12 | Shared pre-shear source row width. |
+| `npd` | 33 | PU astrometric coefficients. |
+| `source_thresh`, `core_thresh` | 2.0, 4.0 | Source/core SNR thresholds. |
+| `area_max`, `area_thresh` | 4096, 6 | Derived maximum and minimum connected area. |
+| `SNR_PSF` | 100.0 | PSF-star SNR threshold. |
 
-### 4c. Split and background
+There are no current `npx`, `npy`, `NMAX_EXPO`, or fixed catalog-storage
+limits. Science image axes are read from FITS. Exposure and source/star storage
+is runtime-sized.
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `ext_cat` | `1` (Std; Lite=1) | 0=disable external catalog, 1=enable `SOURCE_CAT` |
-| `ext_PSF` | `0` (Std; Lite=0) | 0=measure PSF from frame stars, 1=external PSF image |
-| `CCD_split` | `2` | 1=whole-chip amp, 2=two-amplifier split |
-| `blocksize` | `200` | Block size for background estimation (px) |
-| `nct` | `12` | Number of rectangle blocks |
-| `ncx` | `3` | Number of blocks in x |
+## Stage-1 background and sigma controls
 
-### 4d. PSF selection
+The balanced background fit uses `blocksize=200`, rough grid
+`32 × 32`, minimum block/clip samples `1000/200`, valid fraction
+`0.25`, clipping `4.0/2.5`, plane-fit clipping `3.0`, four iterations,
+and minimum-fit factor 3.
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `psf_order` | `8` | PSF polynomial order |
-| `npo` | `64` | PSF sample count |
-| `npox` | `8` | PSF samples in x |
-| `nstar_min` | `96` | Min stars for PSF fit (`npo * 3 / 2`) |
-| `npl` | `10` | Polynomial degree for local PSF |
-| `nplx` | `2` | Local PSF x-degree |
-| `nstar_min_local` | `16` | Min true stars per chip (local mode) |
-| `step_psf` | `100` (Std only) | PSF star step |
-| `deblending` | `1` | 0=no deblending, 1=enabled |
-| `n_neighbor` | `5` (Std only) | Neighbor count for deblending |
-| `PSF_type` | `1` | 1=local polynomial, 2=hybrid (Std only) |
-| `PSF_Ms` | `0` | 0=local PSF only, 1=enable PCA (Std only) |
+The mode-bar sigma estimator uses the current `sig_*` constants:
 
-### 4e. Stamp dimensions
+| Group | Current values |
+|---|---|
+| blocks | `sig_blocksize=200`, `sig_max_blocks=2048`, `sig_min_blocks=4` |
+| samples | `sig_min_block_pixels=1000`, `sig_min_block_triples=1000`, `sig_min_fit_triples=1000`, `sig_min_fit_frac=0.20` |
+| mode | `sig_hist_nbin=256`, `sig_hist_range=6.0`, `sig_min_mode_count=500`, `sig_min_lower_count=1000`, `sig_lower_quantile=0.3173105` |
+| fit guards | `sig_clip_k=3.0`, `sig_clip_niter=2`, `sig_plane_min=1e-8`, `sig_max_plane_ratio=4.0`, `sig_pivot_min=1e-8` |
+| calibration | `sig_median_ratio=1.2678405`, active `sig_scale=sig_scale_s2=1.027786` |
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `ns` | `64` | Stamp / power spectrum size (px) |
-| `chip_margin` | `8` | Chip edge margin |
-| `nl_2` | `40` | Half stamp + margin (`ns/2 + chip_margin`) |
-| `nl` | `80` | Full stamp with margin (`nl_2 * 2`) |
-| `flag_thresh` | `3` | Flag threshold |
-| `dz_thresh` | `0.1` | Redshift threshold for catalog matching |
+Treat this group as calibration-sensitive; do not change one derived value in
+isolation.
 
-### 4f. Catalog sizes and limits
+## Stage-3 noise product
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `ngal_max` | `4000` | Max galaxies per chip |
-| `nstar_max` | `2000` | Max stars per chip |
-| `src_npara` | `12` | Shared source/PSF/FFT2 internal row width through `iSNR_F` |
-| `shear_cat_ncols` | `28` | Stage 7 row width through `iorth_ext`; excludes exposure chi2 |
-| `expo_cat_ncols` | `29` | Exposure-catalog width: 28 Stage 7 fields plus exposure chi2 |
-| `npd` | `33` | PU polynomial distortion terms |
-| `NMAX_EXPO` | `25000` | Max exposures per run |
-| `NMAX_CHIP` | `62` | Max CCDs per exposure |
+`NstampType` selects the product:
 
-### 4g. Thresholds
+- Standard: 1 blank real-space stamp, 2 local masked-covariance power.
+- Lite: the retained production path is blank-stamp Type 1; local
+  `NoisePlaneFit` remains a focused utility but the covariance branch is
+  physically absent.
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `source_thresh` | `2.0` | Source detection SNR threshold |
-| `core_thresh` | `4.0` | Core detection threshold |
-| `flat_thresh` | `0.01` (Std only) | Flat threshold |
-| `area_max` | `4096` | Max source area (`ns * ns`) |
-| `area_thresh` | `6` | Min source area |
-| `SNR_PSF` | `100.0` | PSF star SNR threshold |
-| `saturation_thresh` | `25000.0` | Saturation threshold |
+Shared blank-stamp quality gates are:
 
-### 4h. Smoothing
+`noise_sigma_ratio=[0.80,1.25]`,
+`noise_mad_ratio=[0.70,1.30]`,
+`noise_tail_sigma=2.5`,
+`noise_max_tail_fraction=0.05`, and
+`noise_max_mask_fraction=0.02`.
 
-| Parameter | Default (Std) | Description |
-|:---|:---:|:---|
-| `gal_smooth` | `0` (Std) / `0` (Lite) | Galaxy smoothing parameter |
-| `star_smooth` | `2` | Star smoothing parameter |
+Standard covariance defaults are outer/inner sides 192/96, padded FFT factor
+2.0 (derived side 384), max lag 63, at least 4096 valid pixels, pair fraction
+0.50, sigma ratio [0.80,1.25], maximum negative-power fraction 0.25, and
+imaginary residual tolerance `1e-10`.
 
-### 4i. Stage 7 Fourier morphology measurements
+## Stage-5 PSF selection and fitting
 
-All values below are compile-time constants shared by Standard and Lite.
-`point_stat_eps` and `point_stat_min_corr` are numerical validity guards, not
-science-selection thresholds.
+Shared base settings are `npo=64`, `nstar_min=96`, `npl=10`,
+`nstar_min_local=16`, and a 60-candidate exposure gate. Candidate vectors are
+dynamic; `nstar_max=1000` is only an initial reservation.
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `size_fit_rmax` | `4` | Radius in Fourier pixels of the equal-weight low-frequency curvature fit that produces `gal_size_T` and `psf_size_T` |
-| `point_stat_beta` | `0.10` | Fixed survey-wide shape of the extended template $P(k)\exp[-\beta k^2/k_{\max}^2]$; not fitted per source |
-| `point_stat_k_frac` | `0.90` | Fraction of the PSF reliable radius used as $k_{\max}$ for `delta_chi2` and `orth_ext` |
-| `point_stat_eps` | `1.0e-20` | Positive floor for singularity rejection and scalar normalization |
-| `point_stat_min_corr` | `1.0e-6` | Minimum absolute normalized source-PSF projection required for a valid `orth_ext` |
+Current shared robust controls include a three-pass 3-sigma pilot clip,
+zero-MAD quantile 0.05, histogram range 5 sigma, locus window 4 sigma,
+at least 30 locus samples, top-third min-chi references capped at 5 per chip,
+4-sigma min-chi rejection, 2-pixel Gaia match radius, at least 5 Gaia locus
+matches, pair-chi peak fraction `exp(-1)`, bad-pair peak fraction 0.10, and
+Type-3 elbow height fraction 0.10.
 
-### 4j. Noise-sigma estimation (`Set_Sig` mode-bar estimator)
+Standard additionally exposes:
 
-These constants mirror the Fortran `sig_para.inc`. They control the robust
-mode-bar noise-plane estimator: block seeds -> sky mode -> lower-side width ->
-symmetric clipped plane fits -> validation -> normalization.
+| Symbol | Value |
+|---|---:|
+| `PsfGroupingType` | 3 (1 threshold graph, 2 mutual KNN, 3 adaptive pair fractions) |
+| `psf_knn_k` | 20 |
+| `psf_group_merge_ratio` | 0.30 |
+| `psf_group_merge_min_gaia` | 1 |
+| `psf_press_rejection_enabled` | false |
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `sig_blocksize` | `200` | Block size for noise estimation |
-| `sig_max_blocks` | `2048` | Max blocks sampled |
-| `sig_min_block_pixels` | `1000` | Min pixels per block |
-| `sig_min_block_triples` | `1000` | Min valid triples per block |
-| `sig_min_blocks` | `4` | Min valid blocks for a fit |
-| `sig_hist_nbin` | `256` | Histogram bins for mode finding |
-| `sig_hist_range` | `6.0` | Histogram range (sigma) |
-| `sig_min_mode_count` | `500` | Min count for mode |
-| `sig_min_lower_count` | `1000` | Min count for lower-side width |
-| `sig_lower_quantile` | `0.3173105` | Lower quantile for width |
-| `sig_clip_k` | `3.0` | Clipping sigma |
-| `sig_clip_niter` | `2` | Clipping iterations |
-| `sig_min_fit_triples` | `1000` | Min triples for plane fit |
-| `sig_min_fit_frac` | `0.20` | Min fraction for fit |
-| `sig_median_ratio` | `1.2678405` | Median-to-sigma ratio |
-| `sig_plane_min` | `1.0e-8` | Min plane value |
-| `sig_max_plane_ratio` | `4.0` | Max plane variation ratio |
-| `sig_pivot_min` | `1.0e-8` | Min pivot for plane solve |
-| `sig_scale_s1` | `0.673475` | Stage-1 calibration candidate |
-| `sig_scale_s2` | `1.027786` | Stage-2 calibration (active) |
-| `sig_scale` | `1.027786` | Active selector (=`sig_scale_s2`) |
+Lite's sole retained grouping path omits those alternate-grouping selectors and
+sets `psf_press_rejection_enabled=true`. Both use
+`psf_press_sigma_cut=4.0`, at most 5 removals, and
+`psf_loo_min_denom=1e-6`. PRESS diagnostics are computed even when Standard's
+removal switch is false.
 
-### 4k. Standard-only PCA/multi-scale PSF parameters
+Standard-only PSF/PCA settings are `step_psf=100`, `n_neighbor=5`,
+`rescale_size=1.2`, `procs_pn=40`, `work_pn=10`, `nblocks=2`,
+`n_pcs=100`, `npp6th=28`, and
+`pca_negative_eigenvalue_threshold=-1e-5`.
 
-Compiled only by `cpp_Standard`, active only when `PSF_Ms=1`. Absent in Lite.
+## Stage-7 morphology and layout
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `rescale_size` | `1.2` | Target PSF size for residual rescaling |
-| `procs_pn` | `40` | Process-group size for PCA scheduling |
-| `work_pn` | `10` | Concurrent workers in PCA grouping |
-| `nblocks` | `2` | Spatial blocks per CCD axis (2×2 grid) |
-| `n_pcs` | `100` | Max PCA principal components |
-| `npp6th` | `28` | 2D sixth-degree polynomial terms for PCA surfaces |
-| `pca_negative_eigenvalue_threshold` | `-1.0e-5` | Invalid-eigenvalue threshold |
-| `nmax_star_pchip` | `1000000` | Reserved legacy PCA star capacity (unused) |
+| Symbol | Value | Meaning |
+|---|---:|---|
+| `size_fit_rmax` | 4 | Low-frequency curvature-fit radius. |
+| `point_stat_beta` | 0.10 | Fixed extended-template shape. |
+| `point_stat_k_frac` | 0.90 | Fraction of reliable PSF radius. |
+| `point_stat_eps` | 1e-20 | Numerical floor. |
+| `point_stat_min_corr` | 1e-6 | Minimum normalized correlation. |
+| `shear_cat_ncols` | 28 | Stage-7 row width. |
+| `expo_cat_ncols` | 29 | Stage-7 row plus exposure `Chi2`. |
+| `ichi2` | 28 | Zero-based Chi2 slot in the 29-field payload. |
 
-### 4l. File-system paths
+Stage-7 zero-based indices are:
+`iid=0, ipixx=1, ipixy=2, isig=3, istar/ipeak=4, i_imax=5,
+i_jmax=6, ih_flux=7, ih_area=8, iflag=9, iPSF=10, iSNR_F=11,
+ira=12, idec=13, igf1=14, igf2=15, ig1=16, ig2=17, ide=18,
+ih1=19, ih2=20, icos2=21, isin2=22, iparity=23, igalsizeT=24,
+ipsfsizeT=25, idelta_chi2=26, iorth_ext=27`.
 
-`SOURCE_CAT` is special: the header supplies the initial value, but the unified driver overwrites it from the runtime extcat output path before phases execute. `ASTROMETRY_CAT`, `FLAT_PATH`, and `PSF_PATH` are not exposed through `RuntimeOptions` in the current driver.
+The current calibration constants are `g1_c=0.0`, `g2_c=0.0`, and
+`chi2_thresh=0.1`. The external-catalog Stage-9 branch also initializes its
+local corrections to zero; changing these constants alone does not activate a
+nonzero correction in that branch.
 
-| Parameter | CLI | Default | Description |
-|:---|:---|:---|:---|
-| `SOURCE_CAT` | `--extcat-output` | `/lustre/.../des_y6_cat` | External source-catalog tile directory |
-| `ASTROMETRY_CAT` | - | `/lustre/.../gaia_cat_sorted` | Gaia reference tiles directory |
-| `FLAT_PATH` | - | `/lustre/.../DES_super_flat/i2014` (Std only) | Per-chip flat FITS files |
-| `PSF_PATH` | - | `"hahahaha"` (Std only) | External PSF image directory |
+## Implementation-local knob
 
-### 4m. Internal catalog column indices (0-based)
-
-Zero-based positions in the per-source result rows. Changing them changes the
-internal/output layout and requires coordinated reader/writer changes.
-
-| Parameter | Default | Field |
-|:---|:---:|:---|
-| `iid` | `0` | Historical index name; Stage 7 overwrites this slot with normalized PSF-model `poly_chi2` |
-| `ipixx` | `1` | Source-center pixel x (`xc`) |
-| `ipixy` | `2` | Source-center pixel y (`yc`) |
-| `isig` | `3` | Local source noise sigma |
-| `istar` | `4` | Number of PSF stars available for the chip (`nstar`) |
-| `i_imax` | `5` | Peak x |
-| `i_jmax` | `6` | Peak y |
-| `ih_flux` | `7` | Half-light flux |
-| `ih_area` | `8` | Source area |
-| `iflag` | `9` | Quality flag |
-| `iPSF` | `10` | Local PSF FWHM |
-| `iSNR_F` | `11` | Fourier S/N |
-| `ira` | `12` | Right ascension |
-| `idec` | `13` | Declination |
-| `igf1` | `14` | Field distortion 1 |
-| `igf2` | `15` | Field distortion 2 |
-| `ig1` | `16` | Shear estimator 1 |
-| `ig2` | `17` | Shear estimator 2 |
-| `ide` | `18` | Normalization estimator |
-| `ih1` | `19` | Higher-order 1 |
-| `ih2` | `20` | Higher-order 2 |
-| `icos2` | `21` | Spin-2 cosine |
-| `isin2` | `22` | Spin-2 sine |
-| `iparity` | `23` | WCS parity |
-| `igalsizeT` | `24` | Galaxy low-frequency Fourier-power curvature size $T$ (pixel²) |
-| `ipsfsizeT` | `25` | Local-PSF low-frequency Fourier-power curvature size $T$ (pixel²) |
-| `idelta_chi2` | `26` | Normalized PSF-minus-extended residual difference |
-| `iorth_ext` | `27` | PSF-orthogonal extension projection |
-| `ichi2` | `28` | Exposure chi2 appended after the 28-field Stage 7 row (index 28, count 29) |
-
-### 4n. Calibration and camera geometry
-
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `g1_c` | `-0.001` | Additive correction for field-distortion 1 |
-| `g2_c` | `-0.0003` | Additive correction for field-distortion 2 |
-| `chi2_thresh` | `0.01` | Max exposure/PSF chi2 in catalog combination |
-| `chipnx` | `2046` | Nominal science CCD width (PSF normalization) |
-| `chipny` | `4094` | Nominal science CCD height (PSF normalization) |
-| `pixel_size` | `0.2628` | DECam pixel scale (arcsec) |
-
----
-
-## Important non-config scientific literals
-
-Not every tunable value is in a config header. In the current source, `ShearMeasurement::getShear` defines `float PSFr_ratio = 0.75f;` locally in `src/process_main/ShearMeasurement.cpp`. Changing the Fourier_Quad PSF-radius window ratio therefore requires editing that implementation and rebuilding; it is **not** a `LensingConfig` parameter. Before changing any value that is not found in a config header, search the selected variant for the exact symbol/literal and inspect its call site.
+`ShearMeasurement::getShear` defines `PSFr_ratio=0.75f` locally. It is not
+a RuntimeConfig or LensingConfig setting; change the implementation and rebuild
+if this window ratio must change.

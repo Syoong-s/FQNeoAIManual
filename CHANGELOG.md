@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.4.0 - 2026-09-06
+
+- Resynchronized the complete knowledge tree with the live Standard and Lite
+  source, configuration, tests, and container runner.
+- Added `process_astrocat` and updated the driver contract from five phases to
+  six, including independent producer/consumer catalog paths.
+- Replaced the obsolete `RuntimeOptions` model with immutable `RuntimeConfig`
+  resolved as compiled defaults, then INI, then CLI; documented Lite's
+  `Initialize.hpp` ownership and rejection of Standard-only lensing keys.
+- Updated initialization to manifest schema 3 and physical-`CCDNUM` naming,
+  including malformed/duplicate identity failures and resume validation.
+- Updated the default complete catalog contract to 49 columns: 18 external,
+  `EXPO_NUM`, `ccD_NUM`, and the 29-field process-main payload.
+- Synchronized current Stage 1/3 noise handling, Stage 5 dynamic storage and
+  selection/PRESS controls, Stage 8 dynamic exposure storage, required-input
+  failure behavior, and direct physical-CCD product lookup.
+- Removed nonexistent Make test targets from the guidance; focused tests under
+  `tests/` are compiled explicitly.
+- Refreshed the Docker, production-runner, and direct-HPC templates for INI
+  configuration and the astrocat phase.
+
 ## 1.3.0 - 2026-08-10
 
 - Synchronized Stage 7 with the current C++ pipeline's `gal_size_T` and

@@ -7,7 +7,8 @@ CFQManual is a selectively loaded background-manual plugin for **Fourier Quad Pi
 - **Thin top-level index**: `SKILL.md` routes tasks instead of duplicating the full manual.
 - **Selective loading**: parameters are split by configuration domain and `process_main` is split by numerical stage.
 - **Detailed leaves**: routed references retain implementation-level files, symbols, algorithms, outputs, constraints, and modification notes.
-- **Runtime/build-time distinction**: CLI/`RuntimeOptions` settings are separated from compile-time scientific constants and implementation-local literals.
+- **Runtime/build-time distinction**: immutable `RuntimeConfig` values resolved from compiled defaults, INI, and CLI are separated from header-only scientific constants and implementation-local literals.
+- **Current data contracts**: the six-phase driver, manifest schema 3, physical `CCDNUM`, and runtime-resolved `_all.cat` layout are documented explicitly.
 - **Stage 7 morphology contract**: low-frequency curvature sizes and Fourier-power point-source statistics are documented through their formulas, validity rules, catalog columns, and downstream consumers.
 - **Two HPC modes**: production runner generation remains available, while direct-HPC mode can generate a compact Slurm job that acquires/builds a SIF, binds requested data/source paths, compiles if needed, and launches the pipeline with `srun`.
 - **Runner templates**: Docker `.env`, production `cpppipeline.env`, and direct-HPC Slurm/env templates are bundled with field-level generation rules.
@@ -16,7 +17,7 @@ CFQManual is a selectively loaded background-manual plugin for **Fourier Quad Pi
 ## Plugin layout
 
 ```text
-CFQManual-plugin-1.3.0/
+CFQManual-plugin-1.4.0/
 ├── .agents/plugins/marketplace.json
 ├── .codex-plugin/plugin.json
 ├── .claude-plugin/
@@ -56,14 +57,14 @@ codex plugin add CFQManual@CFQManual-plugin
 ### Codex
 
 ```bash
-codex plugin marketplace add /absolute/path/to/CFQManual-plugin-1.3.0
+codex plugin marketplace add /absolute/path/to/CFQManual-plugin-1.4.0
 codex plugin add CFQManual@CFQManual-plugin
 ```
 
 ### Claude Code
 
 ```bash
-claude --plugin-dir /absolute/path/to/CFQManual-plugin-1.3.0
+claude --plugin-dir /absolute/path/to/CFQManual-plugin-1.4.0
 ```
 
 ## Invocation
@@ -75,8 +76,8 @@ The skill name is `CFQManual`. In Codex it can be invoked explicitly as `$CFQMan
 `.github/workflows/release.yml` runs when a tag matching `v*` is pushed. For example:
 
 ```bash
-git tag -a v1.3.0 -m "Release v1.3.0"
-git push origin v1.3.0
+git tag -a v1.4.0 -m "Release v1.4.0"
+git push origin v1.4.0
 ```
 
 The workflow validates that the tag version matches the Codex and Claude manifests, then packages the complete `.agents/`, `.claude-plugin/`, `.codex-plugin/`, and `skills/` trees together with README, CHANGELOG, and LICENSE. It publishes ZIP and tar.gz archives plus SHA256 checksums to the GitHub Release.

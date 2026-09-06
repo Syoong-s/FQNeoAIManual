@@ -1,69 +1,122 @@
 # Runtime / Workflow Parameters
 
-These are the settings most likely to be changed per run. CLI values override the compiled defaults only where `main.cpp` maps an option into `ProcessConfig::RuntimeOptions`.
+## Resolution model
 
-## ProcessConfig.hpp — Workflow Defaults
+The executable builds a default `RuntimeConfig`, applies `--config` INI
+text transactionally, applies CLI overrides, validates the complete value on
+every MPI rank, and freezes it in `RuntimeConfigStore`.
 
-Phase switches and I/O path defaults. These seed the `RuntimeOptions` struct;
-CLI options override them at runtime.
+`compiled defaults < INI < CLI`
 
-| Parameter | CLI | Default (Std) | Description |
-|:---|:---|:---:|:---|
-| `RUN_PROCESS_EXTCAT` | `--run-extcat` | `false` | Phase switch for external-catalog repartitioning |
-| `RUN_PROCESS_INIT` | `--run-init` | `true` | Phase switch for archive initialization |
-| `RUN_PROCESS_MAIN` | `--run-main` | `true` | Phase switch for the 9-stage numerical pipeline |
-| `RUN_PROCESS_REARR` | `--run-rearr` | `true` | Phase switch for `_all.cat` rearrangement |
-| `RUN_PROCESS_FD` | `--run-fd` | `true` | Phase switch for FD shear test |
-| `EXPO_LIST` | `--expo-list` | `""` | Single exposure-list file path |
-| `REARR_OUTPUT_DIRECTORY` | `--rearr-output-dir` | `"baked"` | Rearrangement output directory |
-| `REARR_OUTPUT_BASE_DIRECTORY` | `--rearr-output-base` | `""` | Rearrangement output base (empty=dataset root) |
-| `REARRANGED_EXPO_LIST_FILENAME` | `--rearr-list-name` | `"cat_gband_ori.list"` | Rearranged expo-list filename |
+The INI sections are `[process]`, `[astrocat]`, `[extcat]`, `[init]`,
+and `[lensing]`. This file covers the first four; see
+`cpp-03b-main-parameters.md` for lensing.
 
-**Current source note:** the effective compiled default is `cat_gband_ori.list`. `main.cpp::printUsage()` currently contains a stale help string that says `expo_rearranged.list`; use `ProcessConfig::REARRANGED_EXPO_LIST_FILENAME` and the actual `RuntimeOptions` value when determining the effective setting.
-| `REARRANGED_EXPO_LIST_DIRECTORY` | `--rearr-list-dir` | `""` | Rearranged expo-list directory |
-| `FD_EXPO_LIST` | `--fd-expo-list` | `""` | FD test expo-list override |
-| `FD_OUTPUT_DIRECTORY` | `--fd-output-dir` | `"fdout"` | FD test output directory |
-| `FD_OUTPUT_BASE_DIRECTORY` | `--fd-output-base` | `""` | FD test output base (empty=dataset root) |
+## `[process]`
 
----
+| INI key | CLI | Standard default | Lite default |
+|---|---|---:|---:|
+| `run_process_astrocat` | `--run-astrocat` | false | false |
+| `run_process_extcat` | `--run-extcat` | false | false |
+| `run_process_init` | `--run-init` | true | true |
+| `run_process_main` | `--run-main` | true | true |
+| `run_process_rearr` | `--run-rearr` | true | false |
+| `run_process_fd` | `--run-fd` | true | false |
+| `expo_list` | `--expo-list` | empty | empty |
+| `rearr_output_directory` | `--rearr-output-dir` | `baked` | same |
+| `rearr_output_base_directory` | `--rearr-output-base` | empty | same |
+| `rearranged_expo_list_filename` | `--rearr-list-name` | `cat_gband_ori.list` | same |
+| `rearranged_expo_list_directory` | `--rearr-list-dir` | empty | same |
+| `fd_expo_list` | `--fd-expo-list` | empty | same |
+| `fd_output_directory` | `--fd-output-dir` | `fdout` | same |
+| `fd_output_base_directory` | `--fd-output-base` | empty | same |
 
-## ExtCatConfig.hpp — External Catalog Tiling
+At least one phase must be enabled. Astrocat and extcat run once before the
+per-dataset loop. Empty output bases are resolved from the selected dataset
+root.
 
-| Parameter | CLI | Default | Description |
-|:---|:---|:---:|:---|
-| `EXTCAT_INPUT_DIRECTORY` | `--extcat-input` | `""` | Root directory containing raw catalog files |
-| `EXTCAT_OUTPUT_DIRECTORY` | `--extcat-output` | `= SOURCE_CAT` | Output tile directory (also updates effective `SOURCE_CAT`) |
-| `EXTCAT_FILENAME_TOKENS` | `--extcat-contains` | `{}` | Case-sensitive basename filters (repeatable, OR) |
-| `EXTCAT_RECURSIVE` | `--extcat-recursive` | `true` | Recurse into subdirectories |
-| `EXTCAT_DELIMITER` | `--extcat-delimiter` | `auto` | `auto`/`whitespace`/`comma`/`tab` |
-| `EXTCAT_HEADER_MODE` | `--extcat-header` | `auto` | `auto`/`present`/`absent` |
-| `EXTCAT_MALFORMED_POLICY` | `--extcat-malformed` | `fail` | `fail`/`skip` |
-| `EXTCAT_EXISTING_POLICY` | `--extcat-existing` | `fail` | `fail`/`overwrite` |
-| `EXTCAT_CHUNK_MIB` | `--extcat-chunk-mib` | `64` | MPI byte-range task size (MiB) |
-| `EXTCAT_TOTAL_COLUMNS` | - | `18` | Canonical DES Y6 GOLD column count (compile-time) |
-| `EXTCAT_USE_EXPLICIT_COLUMNS` | `--extcat-columns` | `false` | `false`=pass-through, `true`=explicit projection |
-| `EXTCAT_INPUT_COLUMNS_ONE_BASED` | `--extcat-columns` | `{1..18}` | Ordered output column projection (1-based) |
-| `EXTCAT_USE_EXPLICIT_COORDINATE_COLUMNS` | - | `false` | Use explicit coordinate columns (compile-time) |
-| `EXTCAT_RA_COLUMN_ONE_BASED` | `--extcat-ra-column` | `5` | Raw RA field position (1-based) |
-| `EXTCAT_DEC_COLUMN_ONE_BASED` | `--extcat-dec-column` | `6` | Raw Dec field position (1-based) |
-| `EXTCAT_ZP_COLUMN_ONE_BASED` | `--extcat-zp-column` | `17` | Raw photometric-redshift (`dnf_z`) position (1-based) |
+## `[astrocat]`
 
-**Note:** When `EXTCAT_USE_EXPLICIT_COLUMNS=true`, `process_main` auto-indexes
-RA/Dec/ZP from the projection list instead of using the column constants
-directly. The three field columns must appear in the projection list.
+| INI key | CLI | Standard compiled default | Lite compiled default |
+|---|---|---|---|
+| `input_directory` | `--astrocat-input` | empty | `Initialize::ASTROCAT_INPUT_DIRECTORY` (empty) |
+| `output_directory` | `--astrocat-output` | compiled `ASTROMETRY_CAT` | empty |
+| `add_header` | `--astrocat-add-header` | true | `Initialize::ASTROCAT_ADD_HEADER` (true) |
+| `existing_policy` | `--astrocat-existing` | `fail` | `fail` |
 
----
+`add_header=true` means input starts with data; `false` skips exactly one
+input line. Existing policy is `fail` or `overwrite`. Input and output must
+not overlap.
 
-## InitConfig.hpp — Initializer Defaults
+Astrocat output and `[lensing].astrometry_cat` are independent runtime fields.
+Set both when the newly published tiles should be consumed in the same run.
+Set `astrometry_cat_type=2` for the one-degree tile layout.
 
-| Parameter | CLI | Default (Std) | Description |
-|:---|:---|:---:|:---|
-| `SCIENCE_ROOT` | `--science-root` | `/lustre/.../DES/g` | Science archive root |
-| `DQ_ROOT` | `--dq-root` | `/lustre/.../DES/mask_v1/g_mask` | DQ mask archive root |
-| `OUTPUT_ROOT` | `--output-root` | `/lustre/.../DES/g_band_v1` | Processing output root |
-| `DATASETS` | `--dataset` | `{{"gband","c4d_"}}` | Dataset target/prefix pairs (repeatable) |
-| `CONTAINS` | `--contains` | `{"v1"}` | Archive basename tokens (repeatable, OR) |
-| `EXISTING` | `--existing` | `fail` | `fail`/`resume`/`overwrite` |
-| `F77_MAX_PATH` | `--f77-max-path` | `150` (Std) / `150` (Lite) | Max path length (0 disables) |
+## `[extcat]`
 
----
+| INI key | CLI | Default |
+|---|---|---|
+| `input_directory` | `--extcat-input` | empty |
+| `output_directory` | `--extcat-output` | Standard: compiled `SOURCE_CAT`; Lite: empty |
+| `filename_tokens` | `--extcat-contains` | empty (all regular files) |
+| `recursive` | `--extcat-recursive` | true |
+| `delimiter` | `--extcat-delimiter` | `auto` |
+| `header_mode` | `--extcat-header` | `auto` |
+| `malformed_policy` | `--extcat-malformed` | `fail` |
+| `existing_policy` | `--extcat-existing` | `fail` |
+| `chunk_mib` | `--extcat-chunk-mib` | 64 |
+| `total_columns` | INI only | 18 |
+| `use_explicit_columns` | implied by `--extcat-columns` | false |
+| `input_columns` | `--extcat-columns` | 1..18 |
+| `use_explicit_coordinate_columns` | INI only | false |
+| `ra_column` | `--extcat-ra-column` | 5 |
+| `dec_column` | `--extcat-dec-column` | 6 |
+| `mag_g_column` | INI only | 7 |
+| `mag_r_column` | INI only | 9 |
+| `mag_i_column` | INI only | 11 |
+| `mag_z_column` | INI only | 13 |
+| `mag_y_column` | INI only | 15 |
+| `zp_column` | `--extcat-zp-column` | 17 |
+
+Delimiter values are `auto/whitespace/comma/tab`; header values are
+`auto/present/absent`; malformed policy is `fail/skip`; existing policy is
+`fail/overwrite`.
+
+All column numbers in configuration are raw one-based identities. RA, Dec, and
+ZP must be positive, distinct, and present in an explicit projection. A
+magnitude value of zero marks that band absent; projection omission also makes
+it unavailable. FD selects the first available retained band in
+`i → z → r → g → y` order.
+
+In Standard, `[extcat].output_directory` is also the effective main source
+catalog and `--extcat-output` has final precedence. Lite has a separate
+`[lensing].source_cat` consumer field; set it alongside extcat output when a
+single invocation should publish and consume the same tiles.
+
+## `[init]`
+
+| INI key | CLI | Default |
+|---|---|---|
+| `science_root` | `--science-root` | selected variant's compiled path |
+| `dq_root` | `--dq-root` | selected variant's compiled path |
+| `output_root` | `--output-root` | selected variant's compiled path |
+| `datasets` | `--dataset TARGET:PREFIX` | `gband:c4d_` |
+| `contains` | `--contains` | `v1` |
+| `existing` | `--existing` | `fail` |
+| `f77_max_path` | `--f77-max-path` | 0 (disabled) |
+
+Existing mode is `fail/resume/overwrite`. Dataset targets must be unique
+single directory names; prefixes and filter tokens must be nonempty.
+`contains` values are OR-matched against archive basenames.
+
+The first explicit CLI list option replaces its configured list; later
+occurrences append. Legacy `--target` and `--prefix` configure one dataset.
+Archive suffix, `CCDNUM` keyword, DQ stem mapping, tile prefixes, and fixed
+output-layout names are header-only settings.
+
+## Lite compiled-default ownership
+
+In Lite, edit `Initialize.hpp` for ordinary instrument, workflow, dataset,
+path, catalog-schema, archive, and FITS defaults. The compatibility config
+headers refer to those values. Per-run INI/CLI still overrides the copied
+RuntimeConfig values without changing `Initialize.hpp`.

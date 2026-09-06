@@ -3,34 +3,31 @@
 ## Stage 2: Astrometry
 
 | | |
-|:---|:---|
-| **Prime** | 3 |
-| **Function** | `Astrometry::procAstrometry(int iexpo)` |
-| **Files** | `src/process_main/Astrometry.cpp`, `include/process_main/Astrometry.hpp` |
-| **Config** | `LensingConfig.hpp`: `npd`, `ASTROMETRY_trivial`, `ASTROMETRY_CAT` |
+|---|---|
+| Prime | 3 |
+| Entry | `Astrometry::procAstrometry(int iexpo)` |
+| Files | `Astrometry.cpp/.hpp` |
+| Runtime | Standard `astrometry_trivial`, `astrometry_cat_type`; both variants `astrometry_cat` |
+| Build time | `npd=33` and numerical matching/fit constants |
 
-### What it does
+### Flow
 
-For each chip:
-1. Load pre-processed image and weight map
-2. Match Gaia reference stars (from `ASTROMETRY_CAT` tiles)
-3. Fit the PU (polynomial distortion) astrometric solution
-4. Write astrometry data (`dat_Astro/<P>_astro.dat`), WCS headers (`Head/`),
-   and check data (`dat_Chk/`)
+1. Read Stage-1 candidate data keyed by physical `CCDNUM`.
+2. Standard selects Gaia solution or identity mapping; Lite always uses Gaia.
+3. The Gaia reader uses either Standard legacy large `gaia_*.cat` tiles
+   (type 1) or canonical one-degree `<prefix>RA_*.dat` tiles (type 2).
+   Lite fixes the one-degree layout.
+4. Match astrometric point catalogs and fit the 33-term PU mapping.
+5. Write chip astrometry data, WCS headers, and check products.
 
-### Key sub-functions
+Exposure-level keyed rows are resolved by physical CCDNUM, not their order in a
+table. The smallest valid physical CCDNUM supplies the shared projection center
+where the algorithm needs one; sparse/shuffled detector IDs remain valid.
 
-| Function | Purpose |
-|:---|:---|
-| `chipProcessAstrometry` | Per-chip driver |
-| `coordinateTransferPU` | PU polynomial pixel <-> sky transformation |
-| `fieldDistortionPU` | Compute field distortion shear (gf1, gf2, rotation, parity) |
-| `genAstrometryData` | Gaia-based astrometric solution (Standard + Lite) |
-| `genAstrometryDataTrivial` | Trivial (identity) astrometry (Standard only, `ASTROMETRY_trivial=1`) |
-| `getRaDecRangeFine` | Fine RA/Dec range with PU distortion |
+`coordinateTransferPU` maps pixel and sky coordinates.
+`fieldDistortionPU` produces `gf1/gf2`, spin rotation, and parity consumed
+by Stage 7 and FD. Standard's `genAstrometryDataTrivial` branch is absent in
+Lite.
 
-The PU polynomial uses `npd = 33` distortion terms. `fieldDistortionPU` computes
-the field distortion shear `(gf1, gf2)` and rotation `(cos2, sin2)` used by
-Stage 7 for coordinate rotation and by `process_fd` for spatial binning.
-
----
+When using freshly produced astrocat tiles, configure the main astrometry
+consumer path separately. Standard must also select type 2.

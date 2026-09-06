@@ -1,148 +1,122 @@
-# Standard vs Lite: Variant Differences
+# Standard and Lite variants
 
-## Overview
+## Shared interface, different capabilities
 
-The C++ pipeline has two build variants that share the same directory layout
-and CLI interface but differ in their compile-time branch switches:
+Both directories build an executable named `Fourier_Quad_Pipe` and implement
+the same six-phase order:
 
-- **`cpp_Standard`** - full build with all eight compile-time branches and PCA
-  PSF reconstruction (`PSFRecons`)
-- **`cpp_Lite`** - simplified build with eight branches frozen to single values
-  and `PSFRecons` removed
+```text
+process_astrocat -> process_extcat -> process_init
+                 -> process_main -> process_rearr -> process_fd
+```
 
-Both produce the same executable name (`Fourier_Quad_Pipe`) and accept the same
-command-line options.
+Both use `RuntimeConfig`, five INI sections, physical FITS `CCDNUM`, manifest
+schema 3, and the runtime-sized catalog layout. They do **not**, however,
+accept identical `[lensing]` keys: Lite rejects keys whose consuming branches
+were physically removed.
 
-## Frozen Branch Switches (Lite)
+## Workflow defaults
 
-Lite fixes eight compile-time switches to their current values and **physically
-deletes** all unselected branch code and corresponding `if` statements:
+| Phase | Standard | Lite |
+|:---|:---:|:---:|
+| `process_astrocat` | off | off |
+| `process_extcat` | off | off |
+| `process_init` | on | on |
+| `process_main` | on | on |
+| `process_rearr` | on | off |
+| `process_fd` | on | off |
 
-| Switch | Frozen value | Preserved behavior |
-|:---|:---:|:---|
-| `ASTROMETRY_trivial` | `0` | Gaia-based astrometry only |
-| `include_FLAT` | `0` | No super-flat multiplication |
-| `include_Mask` | `2` | Per-chip DQ mask from `dirOutput/dqmask/<expo>_<cid>.fits` |
-| `ext_cat` | `1` | Use external source catalog `SOURCE_CAT` |
-| `ext_PSF` | `0` | PSF measured from frame stars |
-| `deblending` | `1` | Deblending always enabled |
-| `PSF_type` | `1` | Local polynomial PSF fit only |
-| `PSF_Ms` | `0` | No multi-scale / PCA PSF reconstruction |
+CLI and INI phase switches override these compiled defaults. In Lite, the
+ordinary camera, workflow, dataset, and path fallbacks are centralized in
+`Initialize.hpp`; the other Lite config headers derive from it.
 
-## Retained Optional Branches (Lite)
+## Branches removed from Lite
 
-These remain configurable in Lite's `LensingConfig.hpp`:
-- `PROCESS_stage` (stage bitmask)
-- `CCD_split` (1 or 2)
-- `gal_smooth` (currently 0 in both variants)
-- `star_smooth`
+Lite retains exactly one implementation of each of these historical Standard
+branches:
 
-## Parameter Differences
-
-| Parameter | Standard | Lite | Location |
-|:---|:---:|:---:|:---|
-| `RUN_PROCESS_REARR` | `true` | `false` | `ProcessConfig.hpp` |
-| `RUN_PROCESS_FD` | `true` | `false` | `ProcessConfig.hpp` |
-| `ASTROMETRY_trivial` | `0` (selectable) | absent (frozen to 0) | `LensingConfig.hpp` |
-| `include_FLAT` | `0` (selectable) | absent (frozen to 0) | `LensingConfig.hpp` |
-| `include_Mask` | `2` (selectable) | absent (frozen to 2) | `LensingConfig.hpp` |
-| `ext_cat` | `1` (selectable) | absent (frozen to 1) | `LensingConfig.hpp` |
-| `ext_PSF` | `0` (selectable) | absent (frozen to 0) | `LensingConfig.hpp` |
-| `PSF_type` | `1` (selectable) | absent (frozen to 1) | `LensingConfig.hpp` |
-| `PSF_Ms` | `0` (selectable) | absent (frozen to 0) | `LensingConfig.hpp` |
-| `FLAT_PATH` | present | absent | `LensingConfig.hpp` |
-| `PSF_PATH` | present | absent | `LensingConfig.hpp` |
-| PCA params (`n_pcs`, etc.) | present | absent | `LensingConfig.hpp` |
-
-**Note:** The default dataset (`gband:c4d_`), `F77_MAX_PATH` (`150`), and
-`gal_smooth` (`0`) are currently **identical** in both variants. Treat any older parameter table that says Lite `F77_MAX_PATH=149` or `gal_smooth=2` as stale; current `main` has `F77_MAX_PATH=150` and `gal_smooth=0` in Lite.
-
-## Per-File Behavioral Changes (Lite vs Standard)
-
-The following differences are structural; exact line counts are intentionally omitted because they are brittle across commits.
-
-| File/module | Lite change relative to Standard |
+| Standard selector | Lite behavior |
 |:---|:---|
-| `LensingConfig.hpp` | Removes the eight frozen switches plus paths/parameters used only by deleted branches, including PCA controls |
-| `MPIScheduler.*` | Removes PCA-only `forcecov()` support |
-| `Makefile` | Omits `PSFRecons.cpp` |
-| `main.cpp` / `process_main.cpp` | Removes PCA reconstruction setup/cleanup calls where applicable |
-| `PreProcess.*` | Flattens selected mask/flat/astrometry branches |
-| `Astrometry.*` | Keeps Gaia-based path only |
-| `SourceExtractor.*` | Flattens the external-catalog/deblending-selected behavior |
-| `PSFModel.*` | Keeps local polynomial PSF path; removes hybrid/PCA helpers |
-| `PSFRecons.cpp/.hpp` | Deleted |
-| `ShearMeasurement.cpp` | Removes external-PSF/PCA/hybrid branches tied to frozen switches |
-| `FourierTransformSt1.cpp` | Removes the Standard external-PSF early-return branch because Lite cannot enable external PSF |
-| `CatalogCombiner.cpp` | Flattens the `ext_cat=1` path and removes the alternate no-external-catalog branch |
+| `astrometry_trivial` / `AstroCatType` | Gaia astrometry with one-degree `astra_` tiles |
+| `include_flat` | no super-flat multiplication |
+| `include_mask` | per-chip DQ mask under `dirOutput/dqmask` |
+| `ext_cat` | external source catalog |
+| `ext_psf` | PSF measured from frame stars |
+| `deblending` | enabled |
+| `psf_type` | local polynomial PSF |
+| `psf_ms` | no PCA/multi-scale reconstruction |
 
-Both Makefiles include `CurvatureSizeMeasurement.cpp` and
-`PointSourceStatistics.cpp`, and both expose the same
-`test-point-source-statistics` target. The new 28-field Stage 7 / 29-field
-exposure catalog contract is shared across variants.
+Consequently Lite has no `PSFRecons.cpp`, does not compile it, and lacks the
+Standard-only alternate flat, mask, astrometry, external-PSF, hybrid-PSF, and
+PCA call paths. Adding a missing selector to Lite does not recreate its deleted
+implementation.
 
-## Unchanged Files
+## Runtime `[lensing]` fields
 
-These are byte-for-byte copies between variants:
-- `FitsIO.*`
-- `ImageProcessing.*`
-- `LinearSolve.*`
-- `NumericalRecipes.*`
-- `UniversalUtils.*`
-- `ExStar.*`
-- `ExposureInfo.*`
-- `FourierTransformSt2.*`
-- `FourierTransformSt1.hpp`
-- `CatalogCombiner.hpp`
-- `ShearMeasurement.hpp`
-- `CurvatureSizeMeasurement.cpp`
-- `PointSourceStatistics.cpp/.hpp`
-- `PointSourceStatisticsTest.cpp`
+Standard accepts:
 
-## Deliberately Retained Unused Code
+```text
+astrometry_trivial, astrometry_cat_type, process_stage,
+include_flat, include_mask, astrometry_cat, flat_path, psf_path,
+ext_cat, ext_psf, ccd_split, deblending, psf_type, psf_ms,
+gal_smooth, star_smooth, pixel_size, nmax_chip, chipnx, chipny
+```
 
-`LinearSolve.cpp/.hpp`, `UniversalUtils.cpp/.hpp`, and `FitsIO.cpp/.hpp` are
-unchanged even though some functions lost their callers when `PSFRecons` was
-deleted. These are general-purpose utility libraries (like `FFTPACK.f` /
-`press.f` in the Fortran tree) and are retained wholesale.
+Lite accepts only fields with live consumers:
 
-Functions that lost callers (candidates for cleanup):
+```text
+process_stage, astrometry_cat, source_cat, ccd_split,
+gal_smooth, star_smooth, pixel_size, nmax_chip, chipnx, chipny
+```
 
-| Function | Former caller |
-|:---|:---|
-| `LinearSolve::analyzeCovarianceSpectrum` | `PSFRecons::chipResPCAFit` |
-| `UniversalUtils::fit2D2` | `PSFRecons::itpNormPSFCov` |
+The producer sections remain independent from the main consumer paths. In
+both variants `[astrocat].output_directory` and the main astrometry path can be
+overridden independently. Standard's compiled defaults initially point both
+to the same location, and consuming newly generated one-degree tiles requires
+`astrometry_cat_type=2`. Lite consumes one-degree tiles directly but still does
+not automatically copy the producer output into its independent
+`[lensing].astrometry_cat` consumer field.
 
-## When to Choose Which
+For external catalogs, Standard treats `[extcat].output_directory` as the
+effective external source-catalog directory. Lite deliberately keeps
+`[extcat].output_directory` and `[lensing].source_cat` separate; set both when
+the same run produces and then consumes the tiles.
 
-### Use `cpp_Standard` when:
-- You need PCA PSF reconstruction (`PSF_Ms=1`)
-- You need external PSF images (`ext_PSF=1`)
-- You need super-flat correction (`include_FLAT=1`)
-- You need trivial astrometry (`ASTROMETRY_trivial=1`)
-- You need legacy mask modes (`include_Mask=1` or `3`)
-- You need hybrid PSF (`PSF_type=2`)
-- You are developing or testing optional branches
+## Scientific differences that remain live
 
-### Use `cpp_Lite` when:
-- You are running the standard DES Y6 processing configuration
-- You want a simpler, smaller codebase
-- You want faster compilation
-- You don't need any of the optional branches above
-- You want the frozen-branch guarantee (no accidental branch selection)
+- Standard can select its optional astrometry, flat/mask, source-catalog,
+  external-PSF, hybrid/local-PSF, and PCA branches at runtime.
+- Standard exposes `PsfGroupingType=3` and `psf_knn_k=20` for its current
+  adaptive grouping implementation; Lite contains only its selected grouping
+  path and omits alternate selector constants.
+- Both variants share the current Stage-5 candidate and PRESS machinery, but
+  `psf_press_rejection_enabled` defaults to `false` in Standard and `true` in
+  Lite. Both cap removals at 5 and require at least 16 retained stars.
+- Both share the 28-field Stage-7, 29-field Stage-9 payload and, with the
+  default 18-field external prefix, 49-column complete catalog.
+- Both use `n_user_max=200` as the astrometric bright-detection selection
+  limit; `ngal_max=2000` and `nstar_max=1000` are vector reservation hints,
+  not scientific caps.
 
-## Migration Between Variants
+## Choosing a variant
 
-When moving a config header between variants:
-- **Do NOT** copy one `LensingConfig.hpp` over the other
-- Preserve only differences that actually exist in the live checkout; current default dataset, `F77_MAX_PATH=150`, and `gal_smooth=0` are the same in both variants
-- Lite's `LensingConfig.hpp` has fewer parameters (the deleted ones are absent)
-- The `PSF_Ms=1` code path and `PSFRecons.cpp` do not exist in Lite
+Use Standard when the run needs an alternate branch, `process_rearr`/FD by
+default, or development coverage across the full implementation. Use Lite
+when its fixed Gaia/external-catalog/local-PSF/no-PCA behavior is exactly the
+desired production path and a smaller branch surface is valuable.
 
-## Compilation verification
+Do not copy `LensingConfig.hpp`, `RuntimeConfig.hpp`, or an INI file blindly
+between variants. Move only keys supported by the destination and validate
+with that variant's `--help` and runtime parser.
 
-`cpp_Lite/REFACTOR_NOTES.md` records historical compile/link verification for the refactor. Treat those recorded warning/symbol counts as historical refactor evidence, not as a permanent invariant. For a developer change, rebuild the current selected variant and validate the affected path rather than comparing against old line/warning counts.
+## Build and test rule
 
-## Developer rule for Lite
+Both Makefiles expose only `all` and `clean`. Regression programs under
+`tests/` must be compiled explicitly with the required sources and libraries;
+there are no `make test-*` targets. Historical `REFACTOR_NOTES.md` counts are
+refactor evidence, not current build invariants.
 
-Lite is not merely Standard with different constant values. Its eight frozen branches were physically deleted. If a requested feature depends on a deleted branch (external PSF, PCA PSF, alternate mask/flat/astrometry paths, etc.), modify Standard or deliberately port the full branch and dependencies into Lite; do not add a missing constant and assume the implementation exists.
+After modifying shared behavior, build and test both variants. For a feature
+whose implementation is absent from Lite, change Standard or deliberately
+port the complete branch and its dependencies instead of inserting a dormant
+configuration constant.

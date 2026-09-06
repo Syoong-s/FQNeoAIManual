@@ -1,164 +1,129 @@
 # Rearrangement & FD Parameters
 
-## ProcessRearrConfig.hpp — Rearrangement Parameters
+## Runtime catalog layout
 
-The layout/partition constants below are compile-time. Output base/directory names are **runtime** fields in `ProcessConfig::RuntimeOptions` (`--rearr-output-base`, `--rearr-output-dir`), not `ProcessRearrConfig` constants. The derived column layout is validated with `static_assert`.
+`PipelineCatalog::CatalogLayout` resolves widths and named offsets at startup.
+For external catalogs:
 
-### Derived Derived `_all.cat` column layout
+`all_columns = external_columns + EXPO_NUM + ccD_NUM + expo_cat_ncols`
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `ichi2` | `29` | Count of 28 Stage 7 fields + exposure chi2 after CCD_NUM |
-| `CCD_COLUMN_COUNT` | `1` | Fixed CCD_NUM field count |
-| `ALL_CAT_TOTAL_COLUMNS` | `48` | `EXTCAT_TOTAL_COLUMNS + 1 + ichi2` = `18 + 1 + 29` |
-| `externalCatalogColumns(options)` | `18` | Runtime-effective external width |
-| `allCatalogColumns(options)` | `48` | Runtime-effective row width in pass-through mode |
+Since `expo_cat_ncols=29`, this is `external_columns + 31`. With the
+default 18-field prefix:
 
-### Spatial Spatial partitioning and output
+| Field group | Zero-based position / width |
+|---|---|
+| external fields | 0..17 |
+| `EXPO_NUM` | 18 |
+| `ccD_NUM` | 19 |
+| Stage-7 base | 20 |
+| `gal_size_T`, `psf_size_T` | 44, 45 |
+| `delta_chi2`, `orth_ext` | 46, 47 |
+| exposure `Chi2` | 48 |
+| total | 49 |
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `SKY_GRID_DEGREES` | `0.1` | Full-sky bin width in RA and Dec (°) |
-| `RA_BIN_COUNT` | `3600` | Full-sky RA grid dimension |
-| `DEC_BIN_COUNT` | `1800` | Full-sky Dec grid dimension |
-| `SKY_TILE_COUNT` | `6480000` | `RA_BIN_COUNT × DEC_BIN_COUNT` |
-| `TARGET_SUBCAT_ROWS` | `500000` | Target rows per weighted k-d partition |
-| `SUBCAT_PREFIX` | `"subcat_"` | Partition filename prefix |
-| `SUBCAT_EXTENSION` | `".cat"` | Partition filename extension |
-| `SUBCAT_ID_WIDTH` | `6` | Min zero-padded partition-ID width |
-| `SUMMARY_FILENAME` | `"catalog_summary.txt"` | Summary report filename |
-| `OUTPUT_PRECISION` | `10` | Significant digits for catalog values |
-| `SUMMARY_PRECISION` | `4` | Fixed decimals for summary bounds |
-| `SKIP_MISSING_CATALOGS` | `true` | Skip absent `_all.cat` files (count + report) |
-| `SKIP_MALFORMED_ROWS` | `true` | Skip malformed rows (count + report) |
+When Standard uses `ext_cat=0`, rearrangement resolves the fixed 31-field
+`EXPO_NUM + ccD_NUM + 29 payload` schema. Do not use historical 48/30-field
+rows or derive offsets from `EXTCAT_TOTAL_COLUMNS` when explicit projection is
+active.
 
----
+## `ProcessRearrConfig`
 
-## FDConfig.hpp — FD Shear Test Parameters
+These values are build-time constants:
 
-All compile-time constants (rebuild required). Equivalent to the Fortran
-measurement-program `para.inc`.
+| Symbol | Current value | Meaning |
+|---|---:|---|
+| `SKY_GRID_DEGREES` | 0.1 | Full-sky counting-grid width. |
+| `RA_BIN_COUNT` | 3600 | RA grid bins. |
+| `DEC_BIN_COUNT` | 1800 | Dec grid bins. |
+| `SKY_TILE_COUNT` | 6,480,000 | Derived grid size. |
+| `TARGET_SUBCAT_ROWS` | 500000 | Target rows per weighted k-d partition. |
+| `SUBCAT_PREFIX` | `subcat_` | Output prefix. |
+| `SUBCAT_EXTENSION` | `.cat` | Output suffix. |
+| `SUBCAT_ID_WIDTH` | 6 | Minimum zero-padded ID width. |
+| `SUMMARY_FILENAME` | `catalog_summary.txt` | Summary filename. |
+| `OUTPUT_PRECISION` | 10 | Catalog significant digits. |
+| `SUMMARY_PRECISION` | 4 | Summary decimal places. |
+| `SKIP_MISSING_CATALOGS` | true | Count/report absent input catalogs. |
+| `SKIP_MALFORMED_ROWS` | true | Count/report rows not matching the exact finite numeric schema. |
 
-### Feature Feature switches
+The four fixed names are physically owned by `config/pathconfig.hpp`; the
+remaining values are in `config/ProcessRearrConfig.hpp`.
+Output base/directory/list settings are RuntimeConfig fields in `[process]`.
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `FD_STATIC_MODE` | `PDF_SIGMA` | Statistical mode: `PDF_SIGMA` / `PDF_JACK` / `SWSE_JACK` |
-| `FD_PER_EXPOSURE_STAR_BAR` | `false` | Star-bar mode: `false`=Nto1 global, `true`=NtoN per-exposure |
+## `FDConfig`
 
-**Derived helpers** (compile-time, from `FD_STATIC_MODE`):
-- `FD_USE_PDF_STATIS` - true for `PDF_SIGMA` or `PDF_JACK`
-- `FD_USE_JACKKNIFE` - true for `PDF_JACK` or `SWSE_JACK`
-- `FD_USE_SWSE_DATA` - true for `SWSE_JACK` only
+All values below are build-time controls shared by Standard and Lite.
 
-### Dimensions Dimensions
+### Estimator modes
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `nmax_per_core` | `20000000` | Max sources per MPI node |
-| `fd_num` | `21` | Spatial bins by field distortion |
-| `PDF_BINS` | `4` | Equal-probability inner bins |
-| `gf_lim` | `0.0015` | Spatial bin range (±gf_lim) |
-| `NMAX` | `200` | Fine grid sampling points |
-| `MAX_DUP` | `5` | Max duplicate measurements |
+| Symbol | Current value | Meaning |
+|---|---|---|
+| `FD_STATIC_MODE` | `PDF_SIGMA` | Also supports `PDF_JACK` and `SWSE_JACK`. |
+| `FD_PER_EXPOSURE_STAR_BAR` | false | false global N-to-1; true per-exposure N-to-N. |
+| `FD_USE_PDF_STATIS` | derived true | PDF sign-test path. |
+| `FD_USE_JACKKNIFE` | derived false | Jackknife uncertainty path. |
+| `FD_USE_SWSE_DATA` | derived false | SWSE data path. |
 
-### Jackknife Jackknife / K-means
+### Capacity, bins, and sampling
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `N_jack` | `50` | Jackknife regions |
-| `nmax_total` | `1000000` | Max total sources for k-means |
-| `Km_iter` | `100` | K-means iterations |
+| Symbol | Value |
+|---|---:|
+| `nmax_per_core` | 20000000 reserved sources per MPI rank |
+| `fd_num` | 21 |
+| `PDF_BINS` | 4 |
+| `gf_lim` | 0.0015 |
+| `NMAX` | 200 |
+| `MAX_DUP` | 5 |
+| `N_jack` | 50 |
+| `nmax_total` | 1000000 |
+| `Km_iter` | 100 |
 
-### Quality Quality-cut thresholds
+### Source cuts
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `snrfcut` | `4.0` | Fourier SNR cut |
-| `starcut` | `20.0` | Star size cut |
-| `chi2_thresh` | `0.01` | Exposure chi2 threshold |
-| `flagcut` | `0.0` | Quality flag cut |
-| `imaxcut` | `64.0` | Peak x cut |
-| `jmaxcut` | `64.0` | Peak y cut |
-| `zplow` | `0.0` | Min photometric redshift |
-| `zphigh` | `3.0` | Max photometric redshift |
-| `star_bar_mltp` | `3.0` | Star-bar sigma multiplier |
-| `psf_chi2_mltp` | `3.0` | PSF chi2 sigma multiplier |
+| Symbol | Value | Rule/purpose |
+|---|---:|---|
+| `snrfcut` | 4.0 | Minimum Fourier SNR. |
+| `snrlow`, `snrhigh` | 0.0, 0.0 | Optional source-SNR interval; zero disables each bound. |
+| `starcut` | 20.0 | Minimum available-star count in the current reader. |
+| `chi2_thresh` | 0.01 | Maximum exposure Chi2 in global-star-bar mode. |
+| `flagcut` | 0.0 | Reader accepts rows with flag above this current threshold. |
+| `imaxcut`, `jmaxcut` | 64.0, 64.0 | Upper peak-coordinate cuts. |
+| `zplow`, `zphigh` | 0.0, 3.0 | Strict photo-z interval. |
+| `r_half_thresh` | 0.0 | Optional half-light-size/PSF cut; zero disables. |
+| `psf_chi2_mltp` | 3.0 | Maximum normalized local PSF chi-square. |
+| `gf_lim` | 0.0015 | Absolute field-distortion bound. |
 
-### External External-catalog cuts
+There are no current hard-coded DES `flags_ft/flags_fg/flags_gold/ext_mash`
+column cuts. Named external fields come from CatalogLayout.
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `ft_cut` | `-1.0` | Flags_ft cut (<0 = skip) |
-| `fg_cut` | `-10.0` | Flags_fg cut |
-| `gold_cut` | `-10.0` | Flags_gold cut |
-| `ext_cut` | `-4.0` | Ext_mash cut |
+### Stellar-locus controls
 
-### Star-cut histogram Star-cut histogram parameters
+| Symbol group | Current values |
+|---|---|
+| global multipliers | `star_bar_mltp=3.0`, `psf_chi2_mltp=3.0` |
+| histogram bins | `n_size_bins=100`, `n_mag_bins=20` |
+| ranges | size [-2,2], magnitude [10,30] |
+| peak quality | `min_bin_count=100`, `peak_match_tol=0.05`, `min_concentration=0.6` |
+| physical star size | [-0.5,0.2] |
+| per-exposure SNR | `stage1_snr=40`, `stage2_snr=0` |
+| initial windows | active 0.1, fallback 0.15 |
+| initial/fallback size | `default_s_init=0.5`, `fallback_scut_default=0.6` |
+| clipping | `clip_nsigma=3`, `min_clip_limit=0.015`, `default_s_std=0.05` |
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `n_size_bins` | `100` | Size histogram bins |
-| `n_mag_bins` | `20` | Magnitude histogram bins |
-| `size_min` / `size_max` | `-2.0` / `2.0` | Size range |
-| `mag_min_val` / `mag_max_val` | `10.0` / `30.0` | Magnitude range |
-| `min_bin_count` | `100` | Min count per bin |
-| `peak_match_tol` | `0.05` | Peak match tolerance |
-| `min_concentration` | `0.6` | Min stellar locus concentration |
-| `star_phy_min` / `star_phy_max` | `-0.5` / `0.2` | Physical star size range |
+Per-exposure arrays are sized from the MPI-global maximum valid serialized
+`EXPO_NUM`; there is no configured exposure cap.
 
-### Per-exposure star-cut Per-exposure star-cut parameters
+### Detector rules
 
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `stage1_snr` | `40.0` | SNR for histogram accumulation |
-| `stage2_snr` | `0.0` | Stage-2 SNR (0=disabled) |
-| `init_win_active` | `0.1` | Initial window (active) |
-| `init_win_fallback` | `0.15` | Initial window (fallback) |
-| `default_s_init` | `0.5` | Default initial S_cut |
-| `clip_nsigma` | `3.0` | Clipping sigma |
-| `min_clip_limit` | `0.015` | Min clip limit |
-| `default_s_std` | `0.05` | Default S_cut std |
-| `fallback_scut_default` | `0.6` | Fallback S_cut |
+`bad_ccds={-1}` is a sentinel backing array while `n_bad_ccds=0`, so no CCD
+is excluded by default. `chip_mask_edge=50` creates inclusive runtime bounds
+`[edge, chipnx-edge]` and `[edge, chipny-edge]`. Geometry comes from
+RuntimeConfig rather than fixed `npx/npy`.
 
-### Catalog column Catalog column indices (0-based, DES format)
+### Magnitude and morphology fields
 
-External-catalog columns (0-based):
-
-| Index | Field |
-|:---:|:---|
-| 0 | `col_flags_ft` |
-| 1 | `col_flags_fg` |
-| 2 | `col_flags_gold` |
-| 3 | `col_ext_mash` |
-| 4 | `col_cra` (RA) |
-| 5 | `col_cdec` (Dec) |
-| 6/7 | `col_mag_g` (g band, even/odd mag+err) |
-| 8/9 | `col_mag_r` |
-| 10/11 | `col_mag_i` |
-| 12/13 | `col_mag_z` |
-| 14/15 | `col_mag_y` |
-| 16 | `col_zp` (photometric redshift) |
-| 18 | `col_ccd` (= `EXTCAT_TOTAL_COLUMNS`) |
-
-Per-source columns are derived: `ccd_num_cols * ext_cat + LensingConfig::index`.
-The final per-source layout is `gal_size_T`, `psf_size_T`, `delta_chi2`,
-`orth_ext`, then exposure `Chi2`. With the default 18-field external schema,
-their absolute zero-based columns are 43, 44, 45, 46, and 47 respectively.
-`FDData` stores `delta_chi2` and `orth_ext` for offline threshold calibration;
-the current reader applies no fixed cut to either statistic.
-
-### Bad CCD Bad CCD list and chip-edge masking (DES)
-
-| Parameter | Default | Description |
-|:---|:---:|:---|
-| `bad_ccds[]` | `{2, 31, 53, 61}` | Hard-coded bad CCD numbers |
-| `n_bad_ccds` | `4` | Bad CCD count |
-| `chip_xmin` / `chip_xmax` | `50` / `1990` | Chip x-edge mask range |
-| `chip_ymin` / `chip_ymax` | `100` / `3990` | Chip y-edge mask range |
-
----
-
-## Derived-width invariant
-
-`process_rearr` does not always assume 18 external fields at runtime. With explicit external-catalog projection, its effective external width is the projection-list length; the complete row width is `external_width + 1 CCD column + 29 process_main fields`. Keep `ExtCatConfig`, `ExternalCatalogReader`, `ProcessRearrConfig`, and downstream FD column assumptions consistent when changing the schema.
+FD selects the first available external magnitude in `i → z → r → g → y`
+order. At least one band must survive the runtime schema. It stores
+`delta_chi2` and `orth_ext` for offline calibration but applies no fixed cut
+to them. Curvature sizes remain serialized but are not copied into dedicated
+FDData arrays.
