@@ -72,7 +72,7 @@ OUT/
 ├── T/
 │   ├── science/<EXPOSURE>/<EXPOSURE>_<CCDNUM>.fits
 │   ├── dqmask/<DQ_EXPOSURE>/<DQ_EXPOSURE>_<CCDNUM>.fits
-│   ├── stamps/<EXPOSURE>.list
+│   ├── expolists/<EXPOSURE>.list
 │   ├── result/
 │   ├── astrometry/...
 │   └── stamps/<fixed base and per-exposure product directories>/...
@@ -81,7 +81,7 @@ OUT/
 └── init_T_manifest.json
 ```
 
-Each `stamps/<EXPOSURE>.list` contains the absolute Science chip paths.
+Each `expolists/<EXPOSURE>.list` contains the absolute Science chip paths.
 `expo_T.list` contains quoted per-exposure list paths plus a trailing chip
 count. `fits_T.list` records the selected Science archives. Exposure order is
 corrected lexical order with no rotation.
