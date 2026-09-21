@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.0 - 2026-09-21
+
+- Resynchronized CFQManual with Fourier_Quad_Pipeline_Neo v1.5.8.
+- Documented the three Standard-only compile-time compatibility selectors:
+  `PreprocsType=2`, `NstampType=2`, and `PsfGroupingType=4`, including their
+  historical F77-compatible value-1 routes and the fact that Lite does not
+  expose these selectors.
+- Updated Stage 1 for the legacy background/sigma estimator path and its
+  normalized downstream coefficient contract.
+- Updated Stage 3 from the former two-way noise description to the current
+  three-way F77 blank / QC-random blank / local-covariance contract.
+- Updated Stage 5 for the renumbered grouping modes, the independent F77
+  selection path, its PRESS behavior, and the current adaptive default.
+- Corrected `*_star_comp_expo.dat` diagnostics to ordinary full-fit model
+  semantics in both local Standard and Lite PSF output.
+
 ## 1.4.0 - 2026-09-06
 
 - Resynchronized the complete knowledge tree with the live Standard and Lite

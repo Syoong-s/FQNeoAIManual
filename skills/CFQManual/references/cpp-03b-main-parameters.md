@@ -45,6 +45,7 @@ Unless represented in the table above, these values are build-time constants in
 |---|---:|---|
 | `saturation_thresh` | 25000.0 | Saturated-pixel threshold. |
 | `include_BGsub` | 1 (Standard) | Subtract fitted science background. |
+| `PreprocsType` | 2 (Standard) | 1 = historical F77 background/sigma estimators; 2 = current validated C++ estimators. Lite keeps a fixed preprocessing path and has no selector. |
 | `nct`, `ncx` | 12, 3 | Background polynomial rectangle layout. |
 | `ns` | 64 | Stamp/Fourier side. |
 | `chip_margin` | 8 | Expanded extraction margin. |
@@ -65,6 +66,13 @@ limits. Science image axes are read from FITS. Exposure and source/star storage
 is runtime-sized.
 
 ## Stage-1 background and sigma controls
+
+In Standard, `PreprocsType=2` selects the validated C++ estimators described
+below and is the current default. `PreprocsType=1` dispatches background and
+sigma estimation through `PreProcessLegacy`; the historical absolute-coordinate
+background coefficients are converted into the current normalized downstream
+basis, while RuntimeConfig geometry/mask handling and output contracts stay
+unchanged. Lite exposes no `PreprocsType` selector.
 
 The balanced background fit uses `blocksize=200`, rough grid
 `32 × 32`, minimum block/clip samples `1000/200`, valid fraction
@@ -88,12 +96,13 @@ isolation.
 
 `NstampType` selects the product:
 
-- Standard: 1 blank real-space stamp, 2 local masked-covariance power.
-- Lite: the retained production path is blank-stamp Type 1; local
-  `NoisePlaneFit` remains a focused utility but the covariance branch is
-  physically absent.
+- Standard: 1 deterministic historical F77 outer-ring blank stamp; 2 the
+  current QC/random physical blank stamp (default); 3 local masked-covariance
+  power.
+- Lite: fixed QC/random physical blank-stamp path; the compatibility selector
+  and covariance branch are absent.
 
-Shared blank-stamp quality gates are:
+The QC/random blank-stamp quality gates used by Standard Type 2 and Lite are:
 
 `noise_sigma_ratio=[0.80,1.25]`,
 `noise_mad_ratio=[0.70,1.30]`,
@@ -101,7 +110,7 @@ Shared blank-stamp quality gates are:
 `noise_max_tail_fraction=0.05`, and
 `noise_max_mask_fraction=0.02`.
 
-Standard covariance defaults are outer/inner sides 192/96, padded FFT factor
+Standard Type-3 covariance defaults are outer/inner sides 192/96, padded FFT factor
 2.0 (derived side 384), max lag 63, at least 4096 valid pixels, pair fraction
 0.50, sigma ratio [0.80,1.25], maximum negative-power fraction 0.25, and
 imaginary residual tolerance `1e-10`.
@@ -117,23 +126,34 @@ zero-MAD quantile 0.05, histogram range 5 sigma, locus window 4 sigma,
 at least 30 locus samples, top-third min-chi references capped at 5 per chip,
 4-sigma min-chi rejection, 2-pixel Gaia match radius, at least 5 Gaia locus
 matches, pair-chi peak fraction `exp(-1)`, bad-pair peak fraction 0.10, and
-Type-3 elbow height fraction 0.10.
+adaptive-path elbow height fraction 0.10.
 
 Standard additionally exposes:
 
 | Symbol | Value |
 |---|---:|
-| `PsfGroupingType` | 3 (1 threshold graph, 2 mutual KNN, 3 adaptive pair fractions) |
+| `PsfGroupingType` | 4 (1 historical F77 selection, 2 threshold graph, 3 mutual KNN, 4 adaptive pair fractions) |
 | `psf_knn_k` | 20 |
 | `psf_group_merge_ratio` | 0.30 |
 | `psf_group_merge_min_gaia` | 1 |
 | `psf_press_rejection_enabled` | false |
 
-Lite's sole retained grouping path omits those alternate-grouping selectors and
-sets `psf_press_rejection_enabled=true`. Both use
+Type 1 is an independent F77 compatibility path: numerically unsafe candidates
+are excluded individually, the historical size/chi/largest-group policy is
+applied to the compact safe population, an all-selected-star fit cache is still
+built, and PRESS rejection is skipped. Type 4 preserves the pre-migration
+adaptive default. Lite's sole retained grouping path is adaptive and omits the
+selector.
+
+Outside the Standard Type-1 compatibility path, Lite sets
+`psf_press_rejection_enabled=true` while Standard defaults it to false. Both use
 `psf_press_sigma_cut=4.0`, at most 5 removals, and
 `psf_loo_min_denom=1e-6`. PRESS diagnostics are computed even when Standard's
 removal switch is false.
+
+For local PSF output in both variants, `*_star_comp_expo.dat` serializes the
+ordinary model fitted with all retained stars and evaluated at each fitted
+star. Analytic leave-one-out models remain internal to PRESS selection.
 
 Standard-only PSF/PCA settings are `step_psf=100`, `n_neighbor=5`,
 `rescale_size=1.2`, `procs_pn=40`, `work_pn=10`, `nblocks=2`,

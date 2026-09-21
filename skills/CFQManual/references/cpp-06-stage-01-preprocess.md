@@ -6,9 +6,9 @@
 |---|---|
 | Prime | 2 |
 | Entry | `PreProcess::preProcess(int iexpo)` |
-| Files | `PreProcess.cpp/.hpp`, `FitsIO.cpp/.hpp`, `Universalblock.cpp/.hpp` |
+| Files | `PreProcess.cpp/.hpp`, `FitsIO.cpp/.hpp`, `Universalblock.cpp/.hpp`; Standard `PreProcessLegacy.cpp/.hpp` |
 | Runtime | Standard mask/flat modes and paths, `ccd_split`, astrometry path/layout |
-| Build time | background, sigma, threshold, artifact, and stamp constants |
+| Build time | Standard `PreprocsType`; background, sigma, threshold, artifact, and stamp constants |
 
 ### Flow
 
@@ -27,7 +27,21 @@ For each physical-CCD Science image:
 `include_mask=2/3` reads the initializer's per-chip DQ product.
 `include_flat=1` and legacy flat-mask paths exist only in Standard.
 
-### Background and sigma behavior
+### Standard compatibility selector
+
+`PreprocsType` is Standard-only and compile-time:
+
+- `1` calls `PreProcessLegacy::setBackground` and `setSig` for historical
+  F77-compatible background/noise estimation.
+- `2` is the current validated C++ estimator and the default.
+
+The selector changes only the Stage-1 estimators. RuntimeConfig geometry,
+configured mask/flat handling, invalid-chip behavior, and the normalized
+downstream coefficient contract are preserved. The Type-1 background path
+converts its legacy absolute-coordinate polynomial coefficients into the
+current normalized basis before publication. Lite has no selector.
+
+### Default C++ background and sigma behavior
 
 The background estimator uses a deterministic rough bilinear prediction,
 weight-valid residual blocks, clipping, and a final plane validation. The sigma
@@ -47,3 +61,7 @@ norm sentinel expected by downstream gates. Downstream stages skip that chip.
 A norm path that is absent, unreadable, or malformed is a fatal required-input
 error. Required configured DQ/flat dimension or read failures mark Stage 1
 invalid rather than silently continuing with fabricated data.
+
+For the compatibility branch, `PreProcessLegacyTest.cpp` exercises the legacy
+background/sigma path. Build and run the focused regression explicitly; the
+variant Makefile does not provide a generic test target.

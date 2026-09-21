@@ -17,7 +17,7 @@ CFQManual is a selectively loaded background-manual plugin for **Fourier Quad Pi
 ## Plugin layout
 
 ```text
-CFQManual-plugin-1.4.0/
+CFQManual-plugin-1.5.0/
 ├── .agents/plugins/marketplace.json
 ├── .codex-plugin/plugin.json
 ├── .claude-plugin/
@@ -57,14 +57,14 @@ codex plugin add CFQManual@CFQManual-plugin
 ### Codex
 
 ```bash
-codex plugin marketplace add /absolute/path/to/CFQManual-plugin-1.4.0
+codex plugin marketplace add /absolute/path/to/CFQManual-plugin-1.5.0
 codex plugin add CFQManual@CFQManual-plugin
 ```
 
 ### Claude Code
 
 ```bash
-claude --plugin-dir /absolute/path/to/CFQManual-plugin-1.4.0
+claude --plugin-dir /absolute/path/to/CFQManual-plugin-1.5.0
 ```
 
 ## Invocation
@@ -76,8 +76,8 @@ The skill name is `CFQManual`. In Codex it can be invoked explicitly as `$CFQMan
 `.github/workflows/release.yml` runs when a tag matching `v*` is pushed. For example:
 
 ```bash
-git tag -a v1.4.0 -m "Release v1.4.0"
-git push origin v1.4.0
+git tag -a v1.5.0 -m "Release v1.5.0"
+git push origin v1.5.0
 ```
 
 The workflow validates that the tag version matches the Codex and Claude manifests, then packages the complete `.agents/`, `.claude-plugin/`, `.codex-plugin/`, and `skills/` trees together with README, CHANGELOG, and LICENSE. It publishes ZIP and tar.gz archives plus SHA256 checksums to the GitHub Release.

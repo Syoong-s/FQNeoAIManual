@@ -32,8 +32,8 @@ ordinary camera, workflow, dataset, and path fallbacks are centralized in
 
 ## Branches removed from Lite
 
-Lite retains exactly one implementation of each of these historical Standard
-branches:
+For the original runtime-selectable branch family, Lite retains exactly one
+implementation of each of these historical Standard branches:
 
 | Standard selector | Lite behavior |
 |:---|:---|
@@ -50,6 +50,19 @@ Consequently Lite has no `PSFRecons.cpp`, does not compile it, and lacks the
 Standard-only alternate flat, mask, astrometry, external-PSF, hybrid-PSF, and
 PCA call paths. Adding a missing selector to Lite does not recreate its deleted
 implementation.
+
+Pipeline v1.5.8 also adds three Standard-only **compile-time compatibility
+selectors** in `config/LensingConfig.hpp`; Lite deliberately does not mirror
+them:
+
+| Standard selector | Standard default / modes | Lite behavior |
+|:---|:---|:---|
+| `PreprocsType` | `2`; 1 historical F77 background/sigma, 2 validated C++ estimator | fixed Lite preprocessing |
+| `NstampType` | `2`; 1 F77 outer-ring blank, 2 QC/random physical blank, 3 local covariance power | fixed QC/random physical blank |
+| `PsfGroupingType` | `4`; 1 independent F77 selection, 2 threshold graph, 3 mutual KNN, 4 adaptive pair/fraction | fixed adaptive selection |
+
+These are not RuntimeConfig or `[lensing]` keys. Changing them in Standard
+requires rebuilding.
 
 ## Runtime `[lensing]` fields
 
@@ -86,12 +99,20 @@ the same run produces and then consumes the tiles.
 
 - Standard can select its optional astrometry, flat/mask, source-catalog,
   external-PSF, hybrid/local-PSF, and PCA branches at runtime.
-- Standard exposes `PsfGroupingType=3` and `psf_knn_k=20` for its current
-  adaptive grouping implementation; Lite contains only its selected grouping
-  path and omits alternate selector constants.
+- Standard additionally exposes the compile-time compatibility selectors
+  `PreprocsType`, `NstampType`, and `PsfGroupingType`; their current defaults
+  2/2/4 preserve the validated C++ preprocessing, QC/random physical-noise, and
+  adaptive PSF-selection paths. Lite keeps those paths fixed rather than
+  exposing the selectors.
+- Standard `PsfGroupingType=1` uses the independent historical F77 selection
+  route and skips PRESS rejection after constructing the all-selected-star fit
+  cache. `psf_knn_k=20` applies to Standard Type 3 (mutual KNN).
 - Both variants share the current Stage-5 candidate and PRESS machinery, but
   `psf_press_rejection_enabled` defaults to `false` in Standard and `true` in
-  Lite. Both cap removals at 5 and require at least 16 retained stars.
+  Lite. Outside the Standard Type-1 compatibility route, both cap removals at
+  5 and require at least 16 retained stars.
+- Both local-polynomial writers serialize `*_star_comp_expo.dat` model columns
+  from the ordinary full fit; leave-one-out models are internal to PRESS.
 - Both share the 28-field Stage-7, 29-field Stage-9 payload and, with the
   default 18-field external prefix, 49-column complete catalog.
 - Both use `n_user_max=200` as the astrometric bright-detection selection

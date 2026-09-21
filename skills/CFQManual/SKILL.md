@@ -25,8 +25,9 @@ fixed order:
 The two catalog-producing phases run once; the other enabled phases run once per
 dataset. `process_main` contains nine prime-gated numerical stages.
 `cpp_Standard` retains optional scientific branches. `cpp_Lite` fixes one
-production path and physically removes eight alternate branches; its ordinary
-compiled defaults are centralized in `Initialize.hpp`.
+production path and physically removes alternate branches, including the
+Standard-only Stage-1/3/5 compatibility selectors added in Pipeline v1.5.8;
+its ordinary compiled defaults are centralized in `Initialize.hpp`.
 
 ## Task router
 

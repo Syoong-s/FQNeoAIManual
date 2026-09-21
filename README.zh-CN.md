@@ -17,7 +17,7 @@ CFQManual 是面向 **Fourier Quad Pipeline Neo (C++)** 的选择性加载背景
 ## 插件结构
 
 ```text
-CFQManual-plugin-1.4.0/
+CFQManual-plugin-1.5.0/
 ├── .agents/plugins/marketplace.json
 ├── .codex-plugin/plugin.json
 ├── .claude-plugin/
@@ -57,14 +57,14 @@ codex plugin add CFQManual@CFQManual-plugin
 ### Codex
 
 ```bash
-codex plugin marketplace add /absolute/path/to/CFQManual-plugin-1.4.0
+codex plugin marketplace add /absolute/path/to/CFQManual-plugin-1.5.0
 codex plugin add CFQManual@CFQManual-plugin
 ```
 
 ### Claude Code
 
 ```bash
-claude --plugin-dir /absolute/path/to/CFQManual-plugin-1.4.0
+claude --plugin-dir /absolute/path/to/CFQManual-plugin-1.5.0
 ```
 
 ## 使用
@@ -76,8 +76,8 @@ Skill 名称为 `CFQManual`。在 Codex 中可以显式调用 `$CFQManual`；当
 `.github/workflows/release.yml` 在推送 `v*` tag 时自动运行。例如：
 
 ```bash
-git tag -a v1.4.0 -m "Release v1.4.0"
-git push origin v1.4.0
+git tag -a v1.5.0 -m "Release v1.5.0"
+git push origin v1.5.0
 ```
 
 工作流会先检查 tag 版本与 Codex/Claude manifest 版本一致，再完整打包 `.agents/`、`.claude-plugin/`、`.codex-plugin/` 和 `skills/`，同时加入 README、CHANGELOG、LICENSE，生成 ZIP、tar.gz 和 SHA256，并发布到 GitHub Release。
