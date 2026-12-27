@@ -1,95 +1,50 @@
 #!/usr/bin/env bash
-#SBATCH --job-name=cfq-direct
-#SBATCH --partition=cpu
+#SBATCH --job-name=cfq
 #SBATCH --nodes=1
-#SBATCH --ntasks=4
-#SBATCH --ntasks-per-node=4
+#SBATCH --ntasks=2
 #SBATCH --cpus-per-task=1
 #SBATCH --time=01:00:00
-#SBATCH --output=cfq-direct-%j.out
-#SBATCH --error=cfq-direct-%j.err
 
+# Adapt resources and load the site's Apptainer module before use.
+# Supply five shared absolute paths. Use /input and /output in run.ini.
 set -euo pipefail
-
-# ---- Site / image ----
-# module load apptainer    # enable only if your cluster requires it
-OCI_IMAGE_URI="ghcr.io/OWNER/REPOSITORY:TAG"
-CPP_SIF="/shared/path/cpppipeline.sif"
-
-# ---- Source: the runtime image does NOT contain cpp_Standard/cpp_Lite ----
-CPP_SOURCE_HOST="/path/to/cpp_Standard"
-CPP_SOURCE_CONTAINER="/workspace/src_pipe"
-CPP_EXECUTABLE="${CPP_SOURCE_CONTAINER}/Fourier_Quad_Pipe"
-PIPELINE_CONFIG_CONTAINER="${CPP_SOURCE_CONTAINER}/pipeline.ini"
-BUILD_JOBS=4
-
-# ---- Required data for this example: init + main ----
-SCIENCE_ROOT_HOST="/path/to/science"
-SCIENCE_ROOT_CONTAINER="/data/archive/science"
-DQ_ROOT_HOST="/path/to/dqmask"
-DQ_ROOT_CONTAINER="/data/archive/dqmask"
-ASTROMETRY_CAT_HOST="/path/to/astrometry/catalog"
-ASTROMETRY_CAT_CONTAINER="/data/catalogs/AstroDir"
-SOURCE_CAT_HOST="/path/to/source/catalog"
-SOURCE_CAT_CONTAINER="/data/catalogs/ExtSrcDir"
-PROCESS_DATA_HOST="/path/to/output"
-PROCESS_DATA_CONTAINER="/data/DataProcess"
-
-mkdir -p "$(dirname "$CPP_SIF")" "$PROCESS_DATA_HOST"
-
-# Acquire one shared SIF before MPI launch. Remove this block if SIF is pre-staged.
-if [[ ! -f "$CPP_SIF" ]]; then
-    apptainer pull "$CPP_SIF" "docker://$OCI_IMAGE_URI"
+if (( $# != 5 )); then
+    echo "Usage: sbatch $0 IMAGE.sif CPP_STANDARD RUN.ini INPUT_DIR OUTPUT_DIR" >&2
+    exit 2
 fi
-
-BIND_ARGS=(
-    --bind "$CPP_SOURCE_HOST:$CPP_SOURCE_CONTAINER:rw"
-    --bind "$SCIENCE_ROOT_HOST:$SCIENCE_ROOT_CONTAINER:ro"
-    --bind "$DQ_ROOT_HOST:$DQ_ROOT_CONTAINER:ro"
-    --bind "$ASTROMETRY_CAT_HOST:$ASTROMETRY_CAT_CONTAINER:ro"
-    --bind "$SOURCE_CAT_HOST:$SOURCE_CAT_CONTAINER:ro"
-    --bind "$PROCESS_DATA_HOST:$PROCESS_DATA_CONTAINER:rw"
-)
-
-# Compile once on the shared source tree if no executable is present.
-if [[ ! -x "$CPP_SOURCE_HOST/Fourier_Quad_Pipe" ]]; then
-    apptainer exec --cleanenv --no-home "${BIND_ARGS[@]}" "$CPP_SIF" \
-        make -C "$CPP_SOURCE_CONTAINER" -j"$BUILD_JOBS"
-fi
-
-[[ -r "$CPP_SOURCE_HOST/pipeline.ini" ]] || {
-    printf 'Missing runtime config: %s\n' "$CPP_SOURCE_HOST/pipeline.ini" >&2
-    exit 1
+image=$1
+src=$2
+ini=$3
+input=$4
+output=$5
+[[ -r "$image" && -f "$src/Makefile" && -r "$ini" && -d "$input" ]] || {
+    echo "Check the image, source tree, INI and input directory" >&2
+    exit 2
 }
+mkdir -p "$output"
+options=(--cleanenv --no-eval --no-home --no-mount hostfs,bind-paths,cwd
+         --pwd /workspace/src_pipe)
 
-PIPELINE_ARGS=(
-    --config "$PIPELINE_CONFIG_CONTAINER"
-    --run-astrocat false
-    --run-extcat false
-    --run-init true
-    --run-main true
-    --run-rearr false
-    --run-fd false
-    --science-root "$SCIENCE_ROOT_CONTAINER"
-    --dq-root "$DQ_ROOT_CONTAINER"
-    --output-root "$PROCESS_DATA_CONTAINER"
-    --dataset "gband:c4d_"
-    --contains v1
-)
+# ==========================================
+# Function: Build once in a dedicated shared source tree
+# Method: Use the image toolchain before starting any MPI tasks.
+# ==========================================
+apptainer exec "${options[@]}" --bind "$src:/workspace/src_pipe:rw" "$image" \
+    bash -c 'exec make -j"$1" "STACK_PREFIX=$CPP_STACK_PREFIX"' build "${SLURM_CPUS_PER_TASK:-1}"
 
-# --cleanenv prevents host MPI contamination; forward only Slurm/PMI launch state.
-MPI_ENV_ARGS=()
-while IFS='=' read -r name value; do
-    case "$name" in
-        SLURM_*|PMI_*|PMI2_*) MPI_ENV_ARGS+=(--env "$name=$value") ;;
-    esac
-done < <(env)
-MPI_ENV_ARGS+=(--env OMPI_MCA_ess=pmi)
-
-srun --mpi=pmi2 \
-    apptainer exec --cleanenv --no-home \
-    "${MPI_ENV_ARGS[@]}" \
-    "${BIND_ARGS[@]}" \
-    --pwd "$PROCESS_DATA_CONTAINER" \
-    "$CPP_SIF" \
-    "$CPP_EXECUTABLE" "${PIPELINE_ARGS[@]}"
+# ==========================================
+# Function: Run the native driver with the site's PMI2 allocation
+# Method: Forward each rank's own connection variables inside the srun step.
+# ==========================================
+srun --export=ALL --mpi=pmi2 --kill-on-bad-exit=1 bash -c '
+    set -euo pipefail
+    for name in ${!SLURM_@} ${!PMI_@} ${!PMI2_@}; do
+        export "APPTAINERENV_$name=${!name}"
+    done
+    export APPTAINERENV_OMPI_MCA_ess=pmi
+    export APPTAINERENV_OMP_NUM_THREADS=1 APPTAINERENV_OPENBLAS_NUM_THREADS=1
+    exec apptainer exec "$@"
+' fq-task "${options[@]}" \
+    --bind "$src:/workspace/src_pipe:ro" --bind "$ini:/fq-config/pipeline.ini:ro" \
+    --bind "$input:/input:ro" --bind "$output:/output:rw" \
+    "$image" /workspace/src_pipe/Fourier_Quad_Pipe --config /fq-config/pipeline.ini

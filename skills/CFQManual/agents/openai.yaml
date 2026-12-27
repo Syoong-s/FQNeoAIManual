@@ -1,7 +1,7 @@
 interface:
   display_name: "CFQManual"
-  short_description: "Fourier Quad Pipeline Neo (C++) background manual"
-  default_prompt: "Use $CFQManual to configure, run, deploy, debug, or modify the current six-phase Fourier Quad Pipeline Neo (C++) using the smallest relevant reference set and verify live source before edits."
+  short_description: "Fourier Quad C++ stages, settings and source guide"
+  default_prompt: "Use $CFQManual to locate the relevant Fourier Quad C++ stage, explain its settings and check the live source before edits."
 
 policy:
   allow_implicit_invocation: true

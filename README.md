@@ -1,89 +1,47 @@
 # CFQManual
 
-CFQManual is a selectively loaded background-manual plugin for **Fourier Quad Pipeline Neo (C++)**. It is designed so an AI can understand the pipeline structure and behavior, choose and tune parameters, generate production runner files or lightweight directly runnable HPC Slurm jobs, debug execution, and make targeted source changes without loading the complete manual into context.
+[中文](README.zh-CN.md) · [Skill entry](skills/CFQManual/SKILL.md) · [Changes](CHANGELOG.md)
 
-## Design
+Manual **1.6.0** targets [Fourier Quad Pipeline Neo v1.5.11](https://github.com/Syoong-s/Fourier_Quad_Pipeline_Neo/tree/v1.5.11) (`Fourier_Quad_Cpp`, `0e74f28`). The manual and program are versioned separately.
 
-- **Thin top-level index**: `SKILL.md` routes tasks instead of duplicating the full manual.
-- **Selective loading**: parameters are split by configuration domain and `process_main` is split by numerical stage.
-- **Detailed leaves**: routed references retain implementation-level files, symbols, algorithms, outputs, constraints, and modification notes.
-- **Runtime/build-time distinction**: immutable `RuntimeConfig` values resolved from compiled defaults, INI, and CLI are separated from header-only scientific constants and implementation-local literals.
-- **Current data contracts**: the six-phase driver, manifest schema 3, physical `CCDNUM`, and runtime-resolved `_all.cat` layout are documented explicitly.
-- **Stage 7 morphology contract**: low-frequency curvature sizes and Fourier-power point-source statistics are documented through their formulas, validity rules, catalog columns, and downstream consumers.
-- **Two HPC modes**: production runner generation remains available, while direct-HPC mode can generate a compact Slurm job that acquires/builds a SIF, binds requested data/source paths, compiles if needed, and launches the pipeline with `srun`.
-- **Runner templates**: Docker `.env`, production `cpppipeline.env`, and direct-HPC Slurm/env templates are bundled with field-level generation rules.
-- **Standard/Lite awareness**: Lite's deleted branches are treated as deleted code, not merely disabled constants.
+The entry page maps six phases and ten main stages to products, source files and short topic pages. For a parameter, the lookup returns the shipped default, INI key or build requirement, C++ declaration, effect and relevant page. It works offline without a checkout. Check the actual build and INI for site overrides.
 
-## Plugin layout
+## Choose one installation
 
-```text
-CFQManual-plugin-1.5.0/
-├── .agents/plugins/marketplace.json
-├── .codex-plugin/plugin.json
-├── .claude-plugin/
-│   ├── plugin.json
-│   └── marketplace.json
-├── skills/CFQManual/
-│   ├── SKILL.md
-│   ├── agents/openai.yaml
-│   ├── references/
-│   └── templates/
-├── CHANGELOG.md
-├── README.md
-├── README.zh-CN.md
-└── LICENSE
+| Package | How to use |
+|---|---|
+| `CFQManual-plugin-1.6.0.zip` or `.tar.gz` | Extract the complete folder. Codex and Claude plugin name stays `CFQManual`. In Codex invoke `$CFQManual`. |
+| `cfq-manual-1.6.0.zip` | For standalone skill clients requiring a lowercase name, place its single `cfq-manual/` folder in the client's skills directory. Invoke `$cfq-manual` where supported. |
+
+Both packages use the same manual. Neither installs hooks or the C++ program. For an extracted plugin, run `codex plugin marketplace add /path/to/CFQManual-plugin-1.6.0` then `codex plugin add CFQManual@CFQManual-plugin`, or `claude --plugin-dir /path/to/CFQManual-plugin-1.6.0`. The marketplace repository is `Syoong-s/FQNeoAIManual`.
+
+## Query only what you need
+
+From [the skill directory](skills/CFQManual), with Python 3.8+ (standard library, tested on 3.12.13). No compilation needed.
+
+```sh
+python3 scripts/lookup.py NstampType projected_sigma_tau
+python3 scripts/lookup.py chi2_thresh
+python3 scripts/lookup.py --stages 3 4 5
+python3 scripts/lookup.py --decode 667
 ```
 
-CFQManual is a knowledge/routing skill and therefore does not install lifecycle hooks.
+For instance, `chi2_thresh` returns both the catalog and FD cuts. Qualify with `FDConfig::chi2_thresh` to narrow it down. Without Python search matching lines in [parameters.tsv](skills/CFQManual/references/parameters.tsv). Labels distinguish runtime keys, rebuilds, derived and fixed values and unused declarations.
 
-## Install from GitHub marketplace
+For batch jobs see [deployment](skills/CFQManual/references/deploy.md). The direct template uses Bash 5 (tested with 5.3.9), Apptainer (tested with 1.5.3), a matching SIF and the site's Slurm PMI2 launcher. Example from the skill directory, with shared paths and an INI using `/input` and `/output`, is `sbatch templates/runner/direct-pipeline.slurm.example /shared/fq.sif /shared/cpp_Standard /shared/run.ini /shared/input /shared/output`. Adapt the site directives first.
 
-### Codex
+## Maintain and verify
 
-```bash
-codex plugin marketplace add Syoong-s/FQNeoAIManual
-codex plugin add CFQManual@CFQManual-plugin
+From this repository root, use the same Python locally or on Linux/HPC.
+
+```sh
+python3 -B tests/check_manual.py
+python3 -B tests/check_manual.py --cpp-standard ../Fourier_Quad_Cpp/cpp_Standard
+python3 tools/pack_skill.py cfq-manual.zip
 ```
 
-### Claude Code
+The first command checks lookups, stage selection and an isolated portable package. The second also compares the supplied checkout's example, parser keys, header symbols and literal defaults. Check derived expressions and behavior against source when upgrading. The last writes a new ZIP and refuses to overwrite one.
 
-```text
-/plugin marketplace add Syoong-s/FQNeoAIManual
-/plugin install CFQManual@CFQManual-plugin
-```
+Edit only `skills/CFQManual/` for manual content. The portable export adapts the invocation name. A `v*` tag matching both plugin manifests runs the [release workflow](.github/workflows/release.yml), packaging both formats and SHA256 checksums.
 
-## Install from an extracted release
-
-### Codex
-
-```bash
-codex plugin marketplace add /absolute/path/to/CFQManual-plugin-1.5.0
-codex plugin add CFQManual@CFQManual-plugin
-```
-
-### Claude Code
-
-```bash
-claude --plugin-dir /absolute/path/to/CFQManual-plugin-1.5.0
-```
-
-## Invocation
-
-The skill name is `CFQManual`. In Codex it can be invoked explicitly as `$CFQManual`. It also permits implicit invocation when the task clearly concerns Fourier Quad Pipeline Neo (C++).
-
-## Automatic releases
-
-`.github/workflows/release.yml` runs when a tag matching `v*` is pushed. For example:
-
-```bash
-git tag -a v1.5.0 -m "Release v1.5.0"
-git push origin v1.5.0
-```
-
-The workflow validates that the tag version matches the Codex and Claude manifests, then packages the complete `.agents/`, `.claude-plugin/`, `.codex-plugin/`, and `skills/` trees together with README, CHANGELOG, and LICENSE. It publishes ZIP and tar.gz archives plus SHA256 checksums to the GitHub Release.
-
-Repository: https://github.com/Syoong-s/FQNeoAIManual
-
-## License
-
-MIT. See `LICENSE`.
+[MIT license](LICENSE)

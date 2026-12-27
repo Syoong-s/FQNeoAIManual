@@ -1,0 +1,321 @@
+setting	default	header	symbol	page	meaning
+[lensing].nmax_chip	62	LensingConfig.hpp	LensingConfig::DEFAULT_CHIP_COUNT	run.md	Positive CCD capacity. Cover the largest physical CCDNUM for detector-indexed models even on a subset
+[lensing].pixel_size	0.2628	LensingConfig.hpp	LensingConfig::pixel_size	run.md	Positive arcsec/pixel for PSF sizes and FD
+[lensing].chipnx	2046	LensingConfig.hpp	LensingConfig::chipnx	run.md	Positive physical CCD width in pixels. S1 reads FITS axes, PSF and FD also need configured geometry
+[lensing].chipny	4094	LensingConfig.hpp	LensingConfig::chipny	run.md	Positive physical CCD height in pixels. Match the camera even when processing one CCD
+[lensing].process_stage	340510170	LensingConfig.hpp	LensingConfig::PROCESS_stage	run.md	Positive 64-bit prime product. 19 photometry only, 667 diagnostics + combine, 6469693230 all. 29 requires 23
+[process].run_process_main	false	ProcessConfig.hpp	ProcessConfig::RUN_PROCESS_MAIN	run.md	Enable numerical work. process_stage alone cannot start it
+[process].expo_list	""	pathconfig.hpp	ProcessConfig::EXPO_LIST	run.md	Existing top-level list if init is off. Empty derives output_root/expo_<target>.list
+[astrocat].add_header	true	AstroCatConfig.hpp	AstroCatConfig::ASTROCAT_ADD_HEADER	tiles.md	true reads the first row as data, false skips one header per file
+[astrocat].existing_policy	fail	AstroCatConfig.hpp	AstroCatConfig::ASTROCAT_EXISTING_POLICY	tiles.md	On existing Gaia outputs choose fail or overwrite
+[extcat].filename_tokens		ExtCatConfig.hpp	ExtCatConfig::EXTCAT_FILENAME_TOKENS	tiles.md	Comma-separated basename substrings, any match. Omit or leave blank for all files. Quoted empty entries fail
+[extcat].recursive	true	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_RECURSIVE	tiles.md	Include subdirectories of the raw source catalog
+[extcat].delimiter	auto	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_DELIMITER	tiles.md	Raw separators auto, whitespace, comma or tab
+[extcat].header_mode	auto	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_HEADER_MODE	tiles.md	Raw header policy auto, present or absent
+[extcat].malformed_policy	fail	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_MALFORMED_POLICY	tiles.md	On malformed records choose fail or skip
+[extcat].existing_policy	fail	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_EXISTING_POLICY	tiles.md	On existing tiles choose fail or overwrite
+[extcat].chunk_mib	64	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_CHUNK_MIB	tiles.md	Positive MiB for byte-range tasks and staged buffers
+[extcat].total_columns	18	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_TOTAL_COLUMNS	tiles.md	Positive pass-through prefix width. Projection uses input_columns length
+[extcat].use_explicit_columns	false	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_USE_EXPLICIT_COLUMNS	tiles.md	true selects and orders columns with input_columns
+[extcat].input_columns	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_INPUT_COLUMNS_ONE_BASED	tiles.md	Ordered distinct 1-based raw indices. Keep RA, Dec and photo-z for downstream use
+[extcat].use_explicit_coordinate_columns	false	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_USE_EXPLICIT_COORDINATE_COLUMNS	tiles.md	true tells tiling to use raw RA/Dec positions directly. Check downstream indices either way
+[extcat].ra_column	5	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_RA_COLUMN_ONE_BASED	tiles.md	1-based raw RA in degrees. Must survive projection
+[extcat].dec_column	6	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_DEC_COLUMN_ONE_BASED	tiles.md	1-based raw Dec in degrees. Must survive projection
+[extcat].mag_g_column	7	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_MAG_G_COLUMN_ONE_BASED	tiles.md	1-based raw g magnitude. 0 or omission from the projection makes this band unavailable to FD
+[extcat].mag_r_column	9	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_MAG_R_COLUMN_ONE_BASED	tiles.md	1-based raw r magnitude. 0 or omission from the projection makes this band unavailable to FD
+[extcat].mag_i_column	11	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_MAG_I_COLUMN_ONE_BASED	tiles.md	1-based raw i magnitude. 0 or omission from the projection makes this band unavailable to FD
+[extcat].mag_z_column	13	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_MAG_Z_COLUMN_ONE_BASED	tiles.md	1-based raw z magnitude. 0 or omission from the projection makes this band unavailable to FD
+[extcat].mag_y_column	15	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_MAG_Y_COLUMN_ONE_BASED	tiles.md	1-based raw y magnitude. 0 or omission from the projection makes this band unavailable to FD
+[extcat].zp_column	17	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_ZP_COLUMN_ONE_BASED	tiles.md	1-based raw photometric redshift required downstream. Unrelated to POFK zero point
+[process].run_process_astrocat	false	ProcessConfig.hpp	ProcessConfig::RUN_PROCESS_ASTROCAT	tiles.md	Once per job, tile raw Gaia positions for Stage 1
+[process].run_process_extcat	false	ProcessConfig.hpp	ProcessConfig::RUN_PROCESS_EXTCAT	tiles.md	Once per job, tile raw sources. Independent of using existing tiles via ext_cat
+[lensing].source_cat	/path/to/source_cat	pathconfig.hpp	LensingConfig::SOURCE_CAT	tiles.md	Same runtime value as extcat.output_directory. Read by S3 when ext_cat=1
+[astrocat].input_directory	""	pathconfig.hpp	AstroCatConfig::ASTROCAT_INPUT_DIRECTORY	tiles.md	Raw Gaia directory, flat, RA/Dec first in degrees
+[astrocat].output_directory	/path/to/gaia_cat	pathconfig.hpp	AstroCatConfig::ASTROCAT_OUTPUT_DIRECTORY	tiles.md	Destination of Gaia tiles. Also set lensing.astrometry_cat for native reads
+[extcat].input_directory	""	pathconfig.hpp	ExtCatConfig::EXTCAT_INPUT_DIRECTORY	tiles.md	Raw source catalog directory
+[extcat].output_directory	/path/to/source_cat	pathconfig.hpp	ExtCatConfig::EXTCAT_OUTPUT_DIRECTORY	tiles.md	External tile directory, shared with lensing.source_cat. Set one or keep equal
+[init].datasets	gband: "c4d_" && "v1"	InitConfig.hpp	InitConfig::DATASETS	init.md	Comma-separated target:expression pairs. Match quoted, case-sensitive basename tokens with &&, ||, parentheses
+[init].decomtype	2	InitConfig.hpp	InitConfig::DecomType	init.md	1 shared Science/DQ archive, 2 separate roots
+[init].init_dq	1	InitConfig.hpp	InitConfig::Init_Dq	init.md	0 extract Science only, 1 also DQ. Set include_mask independently for Stage 1
+[init].science_ext	""	InitConfig.hpp	InitConfig::Science_Ext	init.md	Empty, EXTNAME or layer suffix, or unquoted extension number (0 primary). Single-image CCD bypasses selection
+[init].dq_ext	""	InitConfig.hpp	InitConfig::Dq_Ext	init.md	DQ selector like science_ext, used only with init_dq=1
+[init].existing	fail	InitConfig.hpp	InitConfig::EXISTING	init.md	Existing dataset action fail, resume or overwrite. Resume checks initialization products
+[init].f77_max_path	0	InitConfig.hpp	InitConfig::F77_MAX_PATH	init.md	Positive byte limit also bans whitespace in generated paths. 0 lifts both restrictions
+[process].run_process_init	false	ProcessConfig.hpp	ProcessConfig::RUN_PROCESS_INIT	init.md	Extract Science and optional DQ and publish lists per dataset
+[init].science_root	/path/to/archive/science	pathconfig.hpp	InitConfig::SCIENCE_ROOT	init.md	Raw Science archives. S8 can also use their primary headers with init off
+[init].dq_root	/path/to/archive/dqmask	pathconfig.hpp	InitConfig::DQ_ROOT	init.md	Raw DQ root when init_dq=1 and decomtype=2
+[init].output_root	/path/to/processed/dir	pathconfig.hpp	InitConfig::OUTPUT_ROOT	init.md	Writable parent of dataset trees and expo_<target>.list files
+[lensing].astrometry_trivial	0	LensingConfig.hpp	LensingConfig::ASTROMETRY_trivial	sky.md	0 fit Gaia, 1 use linear input WCS and zero PU. Still run S2 to publish Head
+[lensing].astrometry_use_sip	0	LensingConfig.hpp	LensingConfig::ASTROMETRY_use_sip	sky.md	1 use valid TAN-SIP for S1 Gaia footprint and prediction with astrometry_trivial=0. 0 linear. Bad SIP warns and falls back
+[lensing].astrometry_cat_type	2	LensingConfig.hpp	LensingConfig::AstroCatType	sky.md	1 legacy Gaia tiles, 2 one-degree astrocat tiles
+[lensing].include_flat	0	LensingConfig.hpp	LensingConfig::include_FLAT	sky.md	1 apply super-flat correction, 0 off. Separate from mask selection
+[lensing].include_mask	2	LensingConfig.hpp	LensingConfig::include_Mask	sky.md	S1 auxiliary masks 0 neither, 1 flat, 2 DQ, 3 both. Internal defect and saturation checks remain
+[lensing].ccd_split	2	LensingConfig.hpp	LensingConfig::CCD_split	sky.md	1 whole CCD, 2 amplifier halves. Keep consistent in S1 and S3
+[lensing].astrometry_cat	/path/to/gaia_cat	pathconfig.hpp	LensingConfig::ASTROMETRY_CAT	sky.md	S1 Gaia tile input. Native astrocat.output_directory does not update this automatically
+[lensing].flat_path	/path/to/super_flat	pathconfig.hpp	LensingConfig::FLAT_PATH	sky.md	Super-flat directory used by include_flat=1 or include_mask=1/3
+[lensing].ext_cat	1	LensingConfig.hpp	LensingConfig::ext_cat	sources.md	S3 targets 0 blind, 1 projected external rows. Changes S10 prefix and rearr fields. FD needs 1
+[lensing].deblending	1	LensingConfig.hpp	LensingConfig::deblending	sources.md	1 check blends among projected targets, 0 off. Applies with ext_cat=1
+[lensing].detection_sigma_type	1	LensingConfig.hpp	LensingConfig::DetectionSigmaType	sources.md	S3 both ext_cat modes. 1 fitted plane, 2 nearby sky correction. Independent of NstampType
+[lensing].projected_sigma_tau	0	LensingConfig.hpp	LensingConfig::ProjectedSigmaTau	sources.md	S3 projected recheck only with ext_cat=1, detection_sigma_type=2 and NstampType=2/3. Finite >=0. 0 off, 0.01 means 1%
+[lensing].ext_psf	0	LensingConfig.hpp	LensingConfig::ext_PSF	psf.md	0 fit exposure stars, 1 fixed PSF.fits. Fixed mode skips S4 and has no fitted stars or empirical S8 PSF
+[lensing].psf_type	1	LensingConfig.hpp	LensingConfig::PSF_type	psf.md	Fitted PSF model 1 local polynomial, 2 hybrid. PsfGroupingType selects stars separately
+[lensing].psf_ms	0	LensingConfig.hpp	LensingConfig::PSF_Ms	psf.md	1 PCA residuals only with ext_psf=0 and psf_type=1. 0 off
+[lensing].star_smooth	2	LensingConfig.hpp	LensingConfig::star_smooth	psf.md	Nonnegative S4 star power smoothing selector, 0 off
+[lensing].gal_smooth	0	LensingConfig.hpp	LensingConfig::gal_smooth	shear.md	Nonnegative S6 galaxy power smoothing selector, 0 off
+[lensing].psf_path	/path/to/psf	pathconfig.hpp	LensingConfig::PSF_PATH	shear.md	Directory of PSF.fits for ext_psf=1
+[lensing].pofk_mask_radius	1	LensingConfig.hpp	LensingConfig::pofk_mask_radius	pofk.md	S8 masked-pixel redistribution radius 1 (3×3) or 2 (5×5)
+[process].run_process_rearr	false	ProcessConfig.hpp	ProcessConfig::RUN_PROCESS_REARR	rearr.md	Partition Stage 10 catalogs by sky and write the FD input list
+[process].rearr_output_directory	baked	pathconfig.hpp	ProcessConfig::REARR_OUTPUT_DIRECTORY	rearr.md	Rearranged catalog path, absolute or under rearr_output_base_directory
+[process].rearr_output_base_directory	""	pathconfig.hpp	ProcessConfig::REARR_OUTPUT_BASE_DIRECTORY	rearr.md	Base for relative rearr output. Empty uses the dataset root
+[process].rearranged_expo_list_filename	cat_gband.list	pathconfig.hpp	ProcessConfig::REARRANGED_EXPO_LIST_FILENAME	rearr.md	Published list basename. Choose distinct names for multiple datasets
+[process].rearranged_expo_list_directory	""	pathconfig.hpp	ProcessConfig::REARRANGED_EXPO_LIST_DIRECTORY	rearr.md	List parent. Empty uses the input list parent
+[process].run_process_fd	false	ProcessConfig.hpp	ProcessConfig::RUN_PROCESS_FD	fd.md	Measure field distortion from rearranged rows. Requires ext_cat=1
+[process].fd_expo_list	""	pathconfig.hpp	ProcessConfig::FD_EXPO_LIST	fd.md	FD subcatalog list override. Empty uses the rearranged list
+[process].fd_output_directory	fdout	pathconfig.hpp	ProcessConfig::FD_OUTPUT_DIRECTORY	fd.md	Result path, absolute or under fd_output_base_directory
+[process].fd_output_base_directory	""	pathconfig.hpp	ProcessConfig::FD_OUTPUT_BASE_DIRECTORY	fd.md	Base for relative FD output. Empty derives from the first usable science list
+fixed	19	LensingConfig.hpp	LensingConfig::POFK_STAGE_PRIME	run.md	Stage 8 factor for optional photometry
+fixed	23	LensingConfig.hpp	LensingConfig::EXPOSURE_INFO_STAGE_PRIME	run.md	Stage 9 factor for exposure diagnostics
+fixed	29	LensingConfig.hpp	LensingConfig::CATALOG_COMBINE_STAGE_PRIME	run.md	Stage 10 factor, requires the Stage 9 factor
+build	2	AstroCatConfig.hpp	AstroCatConfig::ASTROCAT_READ_STRATEGY	tiles.md	1 byte ranges, 2 dynamically assigned whole Gaia files
+build	1	ExtCatConfig.hpp	ExtCatConfig::EXTCAT_READ_STRATEGY	tiles.md	1 byte ranges, 2 dynamically assigned whole source files
+build	astra_	pathconfig.hpp	AstroCatConfig::ASTROMETRY_TILE_PREFIX	tiles.md	Prefix for the one-degree Gaia tiles
+build	extern_	pathconfig.hpp	ExtCatConfig::SOURCE_CAT_TILE_PREFIX	tiles.md	Prefix for the one-degree source tiles
+build	.fits.fz	InitConfig.hpp	InitConfig::ARCHIVE_SUFFIX	init.md	Extra case-sensitive archive suffix alongside .fits
+build	CCDNUM	InitConfig.hpp	InitConfig::CCDNUM_KEYWORD	init.md	Physical detector key. Preserve in both split products
+build	ood	InitConfig.hpp	InitConfig::DQ_STEM_REPLACE_FROM	init.md	Replace this token in separate DQ stems to match Science. Empty disables
+build	ooi	InitConfig.hpp	InitConfig::DQ_STEM_REPLACE_TO	init.md	Science counterpart of DQ_STEM_REPLACE_FROM
+fixed	16	pathconfig.hpp	OutputLayout::NON_CHIP_BASE_DIRECTORIES	init.md	Number of base output directories. See pathconfig.hpp for names
+fixed	19	pathconfig.hpp	OutputLayout::CHIP_PRODUCT_DIRECTORIES	init.md	Number of per-chip product directories. See pathconfig.hpp for names
+build	25000	LensingConfig.hpp	LensingConfig::saturation_thresh	sky.md	S1 pixels above this value fail the saturation check
+build	2	LensingConfig.hpp	LensingConfig::PreprocsType	sky.md	S1 sky and noise estimator 1 legacy, 2 robust fits with residual profiles
+build	12	LensingConfig.hpp	LensingConfig::nct	sky.md	Number of background fit terms. Coupled to ncx and S3 reconstruction
+build	3	LensingConfig.hpp	LensingConfig::ncx	sky.md	X basis size of the sky polynomial. Keep consistent with nct
+build	500	LensingConfig.hpp	LensingConfig::n_user_max	sky.md	Bright detections passed to Gaia pattern matching. A real selection limit
+build	33	LensingConfig.hpp	LensingConfig::npd	sky.md	PU astrometric distortion coefficient count
+build	200	LensingConfig.hpp	LensingConfig::blocksize	sky.md	Target background block side length
+build	32	LensingConfig.hpp	LensingConfig::bg_rough_grid_x	sky.md	Rough background grid columns
+build	32	LensingConfig.hpp	LensingConfig::bg_rough_grid_y	sky.md	Rough background grid rows
+build	1000	LensingConfig.hpp	LensingConfig::bg_min_block_pixels	sky.md	Minimum pixels in a background block
+build	200	LensingConfig.hpp	LensingConfig::bg_min_clipped_pixels	sky.md	Minimum pixels after block clipping
+build	0.25	LensingConfig.hpp	LensingConfig::bg_min_valid_frac	sky.md	Minimum valid fraction per background block
+build	4	LensingConfig.hpp	LensingConfig::bg_clip_low	sky.md	Lower background clipping sigma
+build	2.5	LensingConfig.hpp	LensingConfig::bg_clip_high	sky.md	Upper background clipping sigma
+build	3.5	LensingConfig.hpp	LensingConfig::bg_refine_sigma	sky.md	Symmetric exclusion on the pilot-subtracted sky
+build	4	LensingConfig.hpp	LensingConfig::bg_refine_radius	sky.md	Pixel radius for excluding wings in the sky fit only
+build	64	LensingConfig.hpp	LensingConfig::bg_profile_spacing	sky.md	Min. residual sky bin size in pixels. Zero disables profiles
+build	3	LensingConfig.hpp	LensingConfig::bg_fit_clip_sigma	sky.md	Background-plane fit clipping sigma
+build	4	LensingConfig.hpp	LensingConfig::bg_fit_max_iter	sky.md	Maximum background-plane clipping iterations
+build	3	LensingConfig.hpp	LensingConfig::bg_min_fit_factor	sky.md	Minimum samples per fitted coefficient factor
+build	200	LensingConfig.hpp	LensingConfig::sig_blocksize	sky.md	Noise-estimator block side length
+derived	40000	LensingConfig.hpp	LensingConfig::sig_block_max	sky.md	Maximum pixels per block
+build	2048	LensingConfig.hpp	LensingConfig::sig_max_blocks	sky.md	Maximum sampled noise blocks
+build	1000	LensingConfig.hpp	LensingConfig::sig_min_block_pixels	sky.md	Minimum pixels in one block
+build	1000	LensingConfig.hpp	LensingConfig::sig_min_block_triples	sky.md	Valid squares per block (legacy parameter name)
+build	4	LensingConfig.hpp	LensingConfig::sig_min_blocks	sky.md	Minimum blocks for a plane fit
+build	256	LensingConfig.hpp	LensingConfig::sig_hist_nbin	sky.md	Mode-finding histogram bins
+build	6	LensingConfig.hpp	LensingConfig::sig_hist_range	sky.md	Histogram range in sigma units
+build	500	LensingConfig.hpp	LensingConfig::sig_min_mode_count	sky.md	Minimum samples defining the mode
+build	1000	LensingConfig.hpp	LensingConfig::sig_min_lower_count	sky.md	Minimum lower-side samples
+build	0.3173105	LensingConfig.hpp	LensingConfig::sig_lower_quantile	sky.md	Lower-side width quantile
+build	3	LensingConfig.hpp	LensingConfig::sig_clip_k	sky.md	Symmetric clipping sigma
+build	2	LensingConfig.hpp	LensingConfig::sig_rdil	sky.md	Radius of the private noise-fit exclusion mask
+build	4	LensingConfig.hpp	LensingConfig::sig_difference_lag	sky.md	Separate differences beyond immediate pixel correlations
+build	2	LensingConfig.hpp	LensingConfig::sig_clip_niter	sky.md	Number of clipping iterations
+build	1000	LensingConfig.hpp	LensingConfig::sig_min_fit_triples	sky.md	Valid squares for the final fit (legacy parameter name)
+build	0.2	LensingConfig.hpp	LensingConfig::sig_min_fit_frac	sky.md	Minimum retained fit fraction
+build	1.3862943611198906	LensingConfig.hpp	LensingConfig::sig_median_ratio	sky.md	Median of chi-square(2), 2 log(2)
+build	1e-08	LensingConfig.hpp	LensingConfig::sig_plane_min	sky.md	Minimum positive sigma-plane value
+build	4	LensingConfig.hpp	LensingConfig::sig_max_plane_ratio	sky.md	Maximum plane variation ratio
+build	0.1	LensingConfig.hpp	LensingConfig::sig_gradient_max_shrink	sky.md	Largest admissible slope adjustment
+build	0.1	LensingConfig.hpp	LensingConfig::sig_gradient_block_tolerance	sky.md	Relative sigma agreement with local sky MADs
+build	1e-08	LensingConfig.hpp	LensingConfig::sig_pivot_min	sky.md	Minimum linear-solve pivot
+build	0.673475	LensingConfig.hpp	LensingConfig::sig_scale_s1	sky.md	Alternate sigma calibration constant. Inactive with sig_scale=sig_scale_s2
+build	1.027786	LensingConfig.hpp	LensingConfig::sig_scale_s2	sky.md	Default calibration for S1 fitted noise. The suffix is a calibration label
+build	1.027786	LensingConfig.hpp	LensingConfig::sig_scale	sky.md	Active S1 noise calibration. Uses sig_scale_s2
+build	1	LensingConfig.hpp	LensingConfig::include_BGsub	sources.md	1 subtract fitted sky and residual profiles in S3 science stamps. Preserve pre-subtraction POFK pixels
+build	64	LensingConfig.hpp	LensingConfig::ns	sources.md	Stamp side in pixels. Coupled to Fourier grids, extraction, PSF, covariance and photometry
+derived	4096	LensingConfig.hpp	LensingConfig::nsns	sources.md	Pixels in one science stamp
+build	8	LensingConfig.hpp	LensingConfig::chip_margin	sources.md	Extra chip-edge extraction margin
+derived	32	LensingConfig.hpp	LensingConfig::ns_2	sources.md	Half science-stamp side length
+derived	40	LensingConfig.hpp	LensingConfig::nl_2	sources.md	Half expanded extraction side
+derived	80	LensingConfig.hpp	LensingConfig::nl	sources.md	Full expanded extraction side
+build	3	LensingConfig.hpp	LensingConfig::flag_thresh	sources.md	Radius margin in pixels. Relevant bound ns_2 − flag_thresh
+derived	8	LensingConfig.hpp	LensingConfig::chip_edge_margin	sources.md	Alias used by chip-edge checks
+build	0.1	LensingConfig.hpp	LensingConfig::dz_thresh	sources.md	Projected redshift span used to flag blended targets
+build	2	LensingConfig.hpp	LensingConfig::ext_source_tolerance	sources.md	Pixels from a projected position to its detected footprint
+build	2000	LensingConfig.hpp	LensingConfig::ngal_max	sources.md	Initial projected candidate capacity for deblending. Can grow
+build	2	LensingConfig.hpp	LensingConfig::source_thresh	sources.md	Connected detection threshold in sigma. Also used by S1 defect merging
+build	4	LensingConfig.hpp	LensingConfig::core_thresh	sources.md	Peak threshold in sigma for detection and stamp checks
+build	2	LensingConfig.hpp	LensingConfig::NstampType	sources.md	S3 noise 1 deterministic F77 blank, 2 local sky matched random blank with plane fallback, 3 covariance power. Independent of detection_sigma_type
+build	0.8	LensingConfig.hpp	LensingConfig::noise_sigma_ratio_min	sources.md	Lower bound on predicted blank / target sigma
+build	1.25	LensingConfig.hpp	LensingConfig::noise_sigma_ratio_max	sources.md	Upper bound on predicted blank / target sigma
+build	0.7	LensingConfig.hpp	LensingConfig::noise_mad_ratio_min	sources.md	Lower bound on MAD width / predicted blank sigma
+build	1.3	LensingConfig.hpp	LensingConfig::noise_mad_ratio_max	sources.md	Upper bound on MAD width / predicted blank sigma
+build	2.5	LensingConfig.hpp	LensingConfig::noise_tail_sigma	sources.md	Tail-count sigma threshold
+build	0.05	LensingConfig.hpp	LensingConfig::noise_max_tail_fraction	sources.md	Maximum blank-stamp tail fraction
+build	0.02	LensingConfig.hpp	LensingConfig::noise_max_mask_fraction	sources.md	Maximum blank-stamp masked fraction
+build	192	LensingConfig.hpp	LensingConfig::noise_region_size	sources.md	Outer local-noise square side length
+build	96	LensingConfig.hpp	LensingConfig::noise_inner_size	sources.md	Excluded central square for the covariance shell
+build	0.3	LensingConfig.hpp	LensingConfig::noise_plane_min_valid_fraction	sources.md	Minimum plane-fit shell fraction
+build	2	LensingConfig.hpp	LensingConfig::noise_cov_padding_factor	sources.md	Covariance FFT padding multiplier
+derived	384	LensingConfig.hpp	LensingConfig::noise_cov_fft_size	sources.md	Padded covariance FFT side
+build	63	LensingConfig.hpp	LensingConfig::noise_cov_max_lag	sources.md	Maximum retained signed covariance lag
+build	4096	LensingConfig.hpp	LensingConfig::noise_cov_min_valid_pixels	sources.md	Minimum covariance-mask pixels
+build	0.5	LensingConfig.hpp	LensingConfig::noise_cov_min_pair_fraction	sources.md	Minimum lag pair-count fraction
+build	0.8	LensingConfig.hpp	LensingConfig::noise_cov_sigma_ratio_min	sources.md	Minimum covariance sigma ratio
+build	1.25	LensingConfig.hpp	LensingConfig::noise_cov_sigma_ratio_max	sources.md	Maximum covariance sigma ratio
+build	0.25	LensingConfig.hpp	LensingConfig::noise_cov_max_negative_fraction	sources.md	Maximum negative power fraction
+build	1e-10	LensingConfig.hpp	LensingConfig::noise_cov_imag_tolerance	sources.md	Imaginary FFT residual tolerance
+derived	4096	LensingConfig.hpp	LensingConfig::area_max	sources.md	Maximum connected source area
+build	6	LensingConfig.hpp	LensingConfig::area_thresh	sources.md	Minimum connected area in pixels. Also used in S1 defect work
+build	100	LensingConfig.hpp	LensingConfig::SNR_PSF	sources.md	Minimum S3 candidate half_light_flux / sqrt(half_light_area). Projected route also prefilters at half the threshold
+build	64	LensingConfig.hpp	LensingConfig::npo	psf.md	Sets the legacy exposure star minimum via nstar_min
+derived	96	LensingConfig.hpp	LensingConfig::nstar_min	psf.md	Legacy Type 1 exposure minimum from npo × 3/2
+build	10	LensingConfig.hpp	LensingConfig::npl	psf.md	Local polynomial model order parameter. Storage has npl+1 entries per pixel
+build	16	LensingConfig.hpp	LensingConfig::nstar_min_local	psf.md	Minimum fitted stars per CCD. Falling below it can remove the entire CCD
+build	4	LensingConfig.hpp	LensingConfig::PsfGroupingType	psf.md	S5 selection with ext_psf=0. 1 F77, 2 threshold graph, 3 mutual KNN, 4 adaptive pairs + spatial morphology. Independent of psf_type
+build	60	LensingConfig.hpp	LensingConfig::psf_exposure_min_candidates	psf.md	Minimum good exposure candidates before locus selection in Types 2–4
+build	3	LensingConfig.hpp	LensingConfig::psf_count_pilot_clip_sigma	psf.md	Robust star-area pilot clipping multiplier
+build	3	LensingConfig.hpp	LensingConfig::psf_count_pilot_clip_iterations	psf.md	Robust star-area pilot clipping passes
+build	0.05	LensingConfig.hpp	LensingConfig::psf_count_zero_mad_quantile	psf.md	Lower tail quantile for a zero-MAD area pilot. Upper tail uses 1−q
+build	5	LensingConfig.hpp	LensingConfig::psf_count_hist_range_sigma	psf.md	Local star-area histogram half-range in pilot widths
+build	4	LensingConfig.hpp	LensingConfig::psf_count_locus_sigma	psf.md	Exposure star-area locus sigma window
+build	30	LensingConfig.hpp	LensingConfig::psf_count_locus_min_samples	psf.md	Minimum star-area locus samples
+build	0.33333333333333	LensingConfig.hpp	LensingConfig::psf_minchi_reference_fraction	psf.md	Exposure top-size reference fraction
+build	5	LensingConfig.hpp	LensingConfig::psf_minchi_reference_max_per_chip	psf.md	Reference-star cap per chip
+build	4	LensingConfig.hpp	LensingConfig::psf_minchi_sigma_cut	psf.md	Minimum-distance rejection width for the nonadaptive reference cut. Type 4 has its own threshold
+build	20	LensingConfig.hpp	LensingConfig::psf_knn_k	psf.md	Neighbors retained by the PSF KNN graph
+build	0.3	LensingConfig.hpp	LensingConfig::psf_group_merge_ratio	psf.md	Secondary-group relative-size threshold
+build	1	LensingConfig.hpp	LensingConfig::psf_group_merge_min_gaia	psf.md	Minimum Gaia matches in a merged group
+build	2	LensingConfig.hpp	LensingConfig::psf_gaia_match_radius_pix	psf.md	Gaia match radius in pixels
+build	5	LensingConfig.hpp	LensingConfig::psf_gaia_locus_min_matches	psf.md	Minimum Gaia matches for locus support
+build	0.3678794411714423216	LensingConfig.hpp	LensingConfig::psf_pair_chi_valid_peak_fraction	psf.md	exp(-1) pair-chi peak threshold
+build	0.1	LensingConfig.hpp	LensingConfig::psf_bad_fraction_valid_peak_fraction	psf.md	Bad-pair-fraction peak threshold
+build	0.1	LensingConfig.hpp	LensingConfig::psf_adaptive_elbow_search_height_fraction	psf.md	Elbow candidates must lie below this smoothed main-peak fraction
+build	15	LensingConfig.hpp	LensingConfig::psf_morphology_neighbors	psf.md	Other candidates in the same CCD used for the local median PSF
+build	4	LensingConfig.hpp	LensingConfig::psf_morphology_sigma_cut	psf.md	Type 4 residual cut in units of 1.4826 * MAD
+build	3	LensingConfig.hpp	LensingConfig::psf_type4_minchi_sigma	psf.md	Lower-side widths above the nearest-distance median
+build	12	LensingConfig.hpp	LensingConfig::psf_type4_min_training	psf.md	Minimum independent peers for a recheck or a held-out plane
+build	0.1	LensingConfig.hpp	LensingConfig::psf_type4_peer_bad_fraction	psf.md	Fallback voters must agree with at least 90% of peers
+build	0.75	LensingConfig.hpp	LensingConfig::psf_type4_size_ratio	psf.md	Joint lower limit for full power and exp(-1) area
+build	2	LensingConfig.hpp	LensingConfig::psf_type4_moment_sigma	psf.md	Real-space Gaussian width in pixels for the Fourier moments
+build	0.96	LensingConfig.hpp	LensingConfig::psf_type4_moment_ratio	psf.md	Type 4 weak radial Fourier moment ratio, tested with moment_e. 0 disables this check
+build	0.03	LensingConfig.hpp	LensingConfig::psf_type4_moment_e	psf.md	Required weighted ellipticity departure for the radial-moment test
+build	0.14	LensingConfig.hpp	LensingConfig::psf_type4_peer_size	psf.md	Maximum relative size mismatch for a restored candidate
+build	0.06	LensingConfig.hpp	LensingConfig::psf_type4_peer_e	psf.md	Maximum ellipticity-vector difference on restoration
+build	2	LensingConfig.hpp	LensingConfig::psf_type4_snr_scale	psf.md	Type 4 training weight turnover in units of SNR_PSF. 0 gives equal weights
+build	false	LensingConfig.hpp	LensingConfig::psf_press_rejection_enabled	psf.md	Enable optional PRESS removal after fitting in nonlegacy grouping
+build	4	LensingConfig.hpp	LensingConfig::psf_press_sigma_cut	psf.md	Standardized PRESS rejection sigma
+build	5	LensingConfig.hpp	LensingConfig::psf_press_max_removals	psf.md	Maximum PRESS removals permitted per chip
+build	1e-06	LensingConfig.hpp	LensingConfig::psf_loo_min_denom	psf.md	Minimum leave-one-out denominator
+build	100	LensingConfig.hpp	LensingConfig::step_psf	psf.md	Hybrid grid spacing in pixels. Allow at least ns+2 for metadata
+build	5	LensingConfig.hpp	LensingConfig::n_neighbor	psf.md	Nearest fitted stars contributing to hybrid residuals
+build	1000	LensingConfig.hpp	LensingConfig::nstar_max	psf.md	Initial star vector capacity. Can grow
+build	1.2	LensingConfig.hpp	LensingConfig::rescale_size	psf.md	Target PSF residual rescaling size
+build	40	LensingConfig.hpp	LensingConfig::procs_pn	psf.md	MPI ranks per PCA scheduling group
+build	10	LensingConfig.hpp	LensingConfig::work_pn	psf.md	Concurrent PCA workers per group
+build	2	LensingConfig.hpp	LensingConfig::nblocks	psf.md	PCA spatial blocks per CCD axis
+build	100	LensingConfig.hpp	LensingConfig::n_pcs	psf.md	Maximum PCA principal components
+fixed	28	LensingConfig.hpp	LensingConfig::npp6th	psf.md	Sixth-degree 2D polynomial term count
+build	-1e-05	LensingConfig.hpp	LensingConfig::pca_negative_eigenvalue_threshold	psf.md	Invalid PCA eigenvalue cutoff
+fixed	stamps/svg_StarLocus	pathconfig.hpp	OutputLayout::STAR_LOCUS_SVG_DIRECTORY	psf.md	Exposure stellar locus plot directory
+fixed	3.14159265358979323846	LensingConfig.hpp	LensingConfig::pi	shear.md	Mathematical pi
+derived	0.017453292519943	LensingConfig.hpp	LensingConfig::arc_convert	shear.md	Degrees-to-radians conversion factor
+fixed	stamps/fits_Photometry	pathconfig.hpp	OutputLayout::PHOTOMETRY_STAMP_DIRECTORY	pofk.md	S3 calibrated stamp directory used by S8
+fixed	stamps/dat_Psfreal	pathconfig.hpp	OutputLayout::REAL_PSF_DIRECTORY	pofk.md	Empirical real-space PSF tables from S5
+fixed	stamps/cat_photometry	pathconfig.hpp	OutputLayout::PHOTOMETRY_CATALOGUE_DIRECTORY	pofk.md	Per-CCD photometry output from S8
+fixed	12	LensingConfig.hpp	LensingConfig::src_npara	rows.md	Number of fields in Stage 3 source metadata
+fixed	0	LensingConfig.hpp	LensingConfig::iid	rows.md	Slot 0 holds ID upstream, replaced by poly_chi2 in S7
+fixed	1	LensingConfig.hpp	LensingConfig::ipixx	rows.md	Source-center x field index
+fixed	2	LensingConfig.hpp	LensingConfig::ipixy	rows.md	Source-center y field index
+fixed	3	LensingConfig.hpp	LensingConfig::isig	rows.md	Local noise sigma field index
+fixed	4	LensingConfig.hpp	LensingConfig::istar	rows.md	Fitted star count in S7, shares slot with earlier ipeak
+fixed	4	LensingConfig.hpp	LensingConfig::ipeak	rows.md	Peak in source metadata, becomes nstar in S7
+fixed	5	LensingConfig.hpp	LensingConfig::i_imax	rows.md	Peak x field index
+fixed	6	LensingConfig.hpp	LensingConfig::i_jmax	rows.md	Peak y field index
+fixed	7	LensingConfig.hpp	LensingConfig::ih_flux	rows.md	Half-light flux field index
+fixed	8	LensingConfig.hpp	LensingConfig::ih_area	rows.md	Source area field index
+fixed	9	LensingConfig.hpp	LensingConfig::iflag	rows.md	Quality flag field index
+fixed	10	LensingConfig.hpp	LensingConfig::iPSF	rows.md	Local PSF size field index
+fixed	11	LensingConfig.hpp	LensingConfig::iSNR_F	rows.md	Fourier SNR field index
+fixed	12	LensingConfig.hpp	LensingConfig::ira	rows.md	Right-ascension field index
+fixed	13	LensingConfig.hpp	LensingConfig::idec	rows.md	Declination field index
+build	14	LensingConfig.hpp	LensingConfig::igf1	rows.md	Field-distortion g1 index
+build	15	LensingConfig.hpp	LensingConfig::igf2	rows.md	Field-distortion g2 index
+build	16	LensingConfig.hpp	LensingConfig::ig1	rows.md	Fourier_Quad g1 estimator index
+build	17	LensingConfig.hpp	LensingConfig::ig2	rows.md	Fourier_Quad g2 estimator index
+fixed	18	LensingConfig.hpp	LensingConfig::ide	rows.md	Shear response estimator index
+build	19	LensingConfig.hpp	LensingConfig::ih1	rows.md	Higher-order h1 estimator index
+build	20	LensingConfig.hpp	LensingConfig::ih2	rows.md	Higher-order h2 estimator index
+build	21	LensingConfig.hpp	LensingConfig::icos2	rows.md	Spin-2 cosine field index
+build	22	LensingConfig.hpp	LensingConfig::isin2	rows.md	Spin-2 sine field index
+fixed	23	LensingConfig.hpp	LensingConfig::iparity	rows.md	WCS parity field index
+derived	24	LensingConfig.hpp	LensingConfig::shear_cat_ncols	rows.md	Stage-7 shear catalog width
+derived	25	LensingConfig.hpp	LensingConfig::expo_cat_ncols	rows.md	Exposure catalog width including chi-square
+derived	24	LensingConfig.hpp	LensingConfig::ichi2	rows.md	Zero-based index of the S10 appended exposure Chi2 in the source suffix
+build	0	LensingConfig.hpp	LensingConfig::g1_c	rows.md	Additive field-distortion correction for S10 internal catalog g1
+build	0	LensingConfig.hpp	LensingConfig::g2_c	rows.md	Additive field-distortion correction for S10 internal catalog g2
+build	0.1	LensingConfig.hpp	LensingConfig::chi2_thresh	rows.md	S10 skips catalogs above this exposure Chi2. Separate FDConfig cut in FD
+build	0.1	ProcessRearrConfig.hpp	ProcessRearrConfig::SKY_GRID_DEGREES	rearr.md	Full-sky tile width in degrees
+build	3600	ProcessRearrConfig.hpp	ProcessRearrConfig::RA_BIN_COUNT	rearr.md	Number of right-ascension bins
+build	1800	ProcessRearrConfig.hpp	ProcessRearrConfig::DEC_BIN_COUNT	rearr.md	Number of declination bins
+derived	6480000	ProcessRearrConfig.hpp	ProcessRearrConfig::SKY_TILE_COUNT	rearr.md	Total full-sky tile count
+build	500000	ProcessRearrConfig.hpp	ProcessRearrConfig::TARGET_SUBCAT_ROWS	rearr.md	Approximate rows per partition. Tile boundaries can change the actual size
+build	6	ProcessRearrConfig.hpp	ProcessRearrConfig::SUBCAT_ID_WIDTH	rearr.md	Minimum zero-padded partition ID width
+build	10	ProcessRearrConfig.hpp	ProcessRearrConfig::OUTPUT_PRECISION	rearr.md	Significant digits in catalog rows
+build	4	ProcessRearrConfig.hpp	ProcessRearrConfig::SUMMARY_PRECISION	rearr.md	Decimal places in summary bounds
+build	true	ProcessRearrConfig.hpp	ProcessRearrConfig::SKIP_MISSING_CATALOGS	rearr.md	Continue past absent input catalogs
+build	true	ProcessRearrConfig.hpp	ProcessRearrConfig::SKIP_MALFORMED_ROWS	rearr.md	Continue past malformed catalog rows
+build	subcat_	pathconfig.hpp	ProcessRearrConfig::SUBCAT_PREFIX	rearr.md	Partition prefix
+build	.cat	pathconfig.hpp	ProcessRearrConfig::SUBCAT_EXTENSION	rearr.md	Partition extension
+build	catalog_summary.txt	pathconfig.hpp	ProcessRearrConfig::SUMMARY_FILENAME	rearr.md	Summary output
+build	PDF_SIGMA	FDConfig.hpp	FDConfig::FD_STATIC_MODE	fd.md	PDF_SIGMA analytic uncertainty, PDF_JACK PDF with jackknife, SWSE_JACK ratio with jackknife
+derived	true	FDConfig.hpp	FDConfig::FD_USE_PDF_STATIS	fd.md	Derived PDF choice from FD_STATIC_MODE
+derived	false	FDConfig.hpp	FDConfig::FD_USE_JACKKNIFE	fd.md	Derived resampling choice from FD_STATIC_MODE
+derived	false	FDConfig.hpp	FDConfig::FD_USE_SWSE_DATA	fd.md	Derived SWSE data path from FD_STATIC_MODE
+build	false	FDConfig.hpp	FDConfig::FD_PER_EXPOSURE_STAR_BAR	fd.md	false one global stellar-size cut, true fit per exposure and bypass the FD exposure Chi2 cut
+build	20000000	FDConfig.hpp	FDConfig::nmax_per_core	fd.md	Maximum accepted sources per MPI rank. Storage grows on demand
+build	21	FDConfig.hpp	FDConfig::fd_num	fd.md	spatial bins by field distortion
+build	4	FDConfig.hpp	FDConfig::PDF_BINS	fd.md	equal-probability inner bins
+build	0.0015	FDConfig.hpp	FDConfig::gf_lim	fd.md	Maximum absolute component of field distortion and FD grid half-range
+build	200	FDConfig.hpp	FDConfig::NMAX	fd.md	fine grid sampling points
+build	5	FDConfig.hpp	FDConfig::MAX_DUP	fd.md	Maximum raw measurements sampled per consecutive duplicate group before cuts
+build	50	FDConfig.hpp	FDConfig::N_jack	fd.md	jackknife regions
+build	1000000	FDConfig.hpp	FDConfig::nmax_total	fd.md	max total sources for k-means
+build	100	FDConfig.hpp	FDConfig::Km_iter	fd.md	k-means iterations
+build	4.0	FDConfig.hpp	FDConfig::snrfcut	fd.md	Minimum Fourier signal-to-noise ratio
+build	0.0	FDConfig.hpp	FDConfig::snrlow	fd.md	Optional lower source SNR bound, 0 disables
+build	0.0	FDConfig.hpp	FDConfig::snrhigh	fd.md	Optional upper source SNR bound, 0 disables
+build	20.0	FDConfig.hpp	FDConfig::starcut	fd.md	Minimum fitted PSF stars in each row. ext_psf=1 has zero
+build	0.01	FDConfig.hpp	FDConfig::chi2_thresh	fd.md	Maximum exposure Chi2 in global star-bar mode. Independent of LensingConfig::chi2_thresh in S10
+build	0.0	FDConfig.hpp	FDConfig::flagcut	fd.md	Strict lower bound. FD keeps flag > flagcut
+build	64.0	FDConfig.hpp	FDConfig::imaxcut	fd.md	Strict upper bound for imax
+build	64.0	FDConfig.hpp	FDConfig::jmaxcut	fd.md	Strict upper bound for jmax
+build	0.0	FDConfig.hpp	FDConfig::zplow	fd.md	Strict lower bound for external photo-z
+build	3.0	FDConfig.hpp	FDConfig::zphigh	fd.md	Strict upper bound for external photo-z
+build	0.0	FDConfig.hpp	FDConfig::r_half_thresh	fd.md	Require size proxy above this multiple of PSF FWHM. 0 disables
+build	3.0	FDConfig.hpp	FDConfig::star_bar_mltp	fd.md	Stellar-size cut in scatter units. Nonpositive disables fitting
+build	3.0	FDConfig.hpp	FDConfig::psf_chi2_mltp	fd.md	Upper bound on per-row poly_chi2, separate from exposure Chi2
+build	100	FDConfig.hpp	FDConfig::n_size_bins	fd.md	Stellar-size histogram bins
+build	20	FDConfig.hpp	FDConfig::n_mag_bins	fd.md	Magnitude histogram bins
+build	-2	FDConfig.hpp	FDConfig::size_min	fd.md	Minimum histogram size coordinate
+build	2.0	FDConfig.hpp	FDConfig::size_max	fd.md	Maximum histogram size coordinate
+build	10.0	FDConfig.hpp	FDConfig::mag_min_val	fd.md	Inclusive lower magnitude cut and histogram limit
+build	30.0	FDConfig.hpp	FDConfig::mag_max_val	fd.md	Inclusive upper magnitude cut and histogram limit
+build	100	FDConfig.hpp	FDConfig::min_bin_count	fd.md	Minimum samples in a usable bin
+build	0.05	FDConfig.hpp	FDConfig::peak_match_tol	fd.md	Stellar-peak matching tolerance
+build	0.6	FDConfig.hpp	FDConfig::min_concentration	fd.md	Minimum stellar-locus concentration
+build	-0.5	FDConfig.hpp	FDConfig::star_phy_min	fd.md	Minimum physical stellar size
+build	0.2	FDConfig.hpp	FDConfig::star_phy_max	fd.md	Maximum physical stellar size
+build	40.0	FDConfig.hpp	FDConfig::stage1_snr	fd.md	FD stellar-locus histogram SNR gate. Unrelated to main Stage 1
+build	0.0	FDConfig.hpp	FDConfig::stage2_snr	fd.md	FD second-pass SNR threshold, 0 disables
+build	0.1	FDConfig.hpp	FDConfig::init_win_active	fd.md	Active exposure initial size window
+build	0.15	FDConfig.hpp	FDConfig::init_win_fallback	fd.md	Fallback exposure initial size window
+build	0.5	FDConfig.hpp	FDConfig::default_s_init	fd.md	Default initial stellar-size center
+build	3.0	FDConfig.hpp	FDConfig::clip_nsigma	fd.md	Iterative clipping sigma
+build	0.015	FDConfig.hpp	FDConfig::min_clip_limit	fd.md	Minimum clipping half-width
+build	0.05	FDConfig.hpp	FDConfig::default_s_std	fd.md	Default stellar-size scatter
+unused	0.6	FDConfig.hpp	FDConfig::fallback_scut_default	fd.md	Declared constant with no production reader in v1.5.11
+build	-1	FDConfig.hpp	FDConfig::bad_ccds	fd.md	Physical CCDNUM exclusions, only the first n_bad_ccds entries apply
+build	0	FDConfig.hpp	FDConfig::n_bad_ccds	fd.md	Number of enabled entries of bad_ccds
+build	50	FDConfig.hpp	FDConfig::chip_mask_edge	fd.md	Border excluded in pixels, using chipnx and chipny

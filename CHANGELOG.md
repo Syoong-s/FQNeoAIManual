@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0 - 2026-12-27
+
+- Align the manual with Fourier Quad Pipeline Neo v1.5.11 (`0e74f28`). Cover ten main stages, optional POFK, the INI-only override interface, manifest schema 4 and dynamic 27/45-field catalogs.
+- Replace chained reference navigation with a stage map and one short page per task. Separate detection noise, projected rechecks, blank stamps, PSF grouping and PSF models.
+- Add offline lookup for the 74 example INI keys and the complete configuration header inventory. Encode or decode stage primes and reject invalid combinations.
+- Use the current `fqctl.py` and Slurm runners. Replace obsolete environment templates and CLI switches.
+- Keep the `CFQManual` plugin ID. Export a standalone `cfq-manual` skill for clients requiring lowercase names. Add offline checks and optional comparison with a C++ checkout.
+
 ## 1.5.0 - 2026-09-21
 
 - Resynchronized CFQManual with Fourier_Quad_Pipeline_Neo v1.5.8.

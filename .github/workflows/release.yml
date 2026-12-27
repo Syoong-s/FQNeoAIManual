@@ -67,6 +67,13 @@ jobs:
           print('Plugin metadata validated for', version)
           PY
 
+      - name: Check the skill and standalone package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tests/check_manual.py
+          bash -n skills/CFQManual/templates/runner/direct-pipeline.slurm.example
+
       - name: Package release payload
         shell: bash
         run: |
@@ -97,11 +104,12 @@ jobs:
           test -f "${DEST}/.codex-plugin/plugin.json"
           test -f "${DEST}/skills/CFQManual/SKILL.md"
 
+          python3 -B tools/pack_skill.py "dist/cfq-manual-${VERSION}.zip"
           (
             cd dist
             tar -czf "${STAGE}.tar.gz" "${STAGE}"
-            zip -qr "${STAGE}.zip" "${STAGE}"
-            sha256sum "${STAGE}.tar.gz" "${STAGE}.zip" > checksums-sha256.txt
+            python3 -m zipfile -c "${STAGE}.zip" "${STAGE}"
+            sha256sum "${STAGE}.tar.gz" "${STAGE}.zip" "cfq-manual-${VERSION}.zip" > checksums-sha256.txt
           )
 
           echo '=== Release payload ==='
@@ -118,6 +126,7 @@ jobs:
           gh release create "${TAG}" \
             "dist/CFQManual-plugin-${VERSION}.tar.gz" \
             "dist/CFQManual-plugin-${VERSION}.zip" \
+            "dist/cfq-manual-${VERSION}.zip" \
             "dist/checksums-sha256.txt" \
             --title "${TAG}" \
             --generate-notes

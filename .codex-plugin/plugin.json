@@ -1,7 +1,7 @@
 {
   "name": "CFQManual",
-  "version": "1.5.0",
-  "description": "Selectively loaded background manual for configuring, running, directly deploying on HPC, debugging, and modifying the C++ Fourier_Quad Pipeline.",
+  "version": "1.6.0",
+  "description": "Agent manual for Fourier Quad C++ v1.5.11 with a six-phase map, ten stages, offline parameter lookup and targeted source guides.",
   "author": {
     "name": "Syoong-s",
     "url": "https://github.com/Syoong-s"
@@ -9,22 +9,19 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "CFQManual",
-    "shortDescription": "Fourier Quad Pipeline Neo (C++) knowledge and modification guide",
-    "longDescription": "Selective reference routing for Fourier Quad Pipeline Neo (C++): architecture, precise parameter tuning, CLI/runtime configuration, production runner generation, lightweight direct HPC Slurm deployment, debugging, and targeted developer changes.",
+    "shortDescription": "Fourier Quad C++ stages, settings and source guide",
+    "longDescription": "Find the producing stage, read one topic or look up an INI key or C++ symbol. Covers native MPI, Docker, Slurm, catalog schemas and focused tests for Fourier Quad Pipeline Neo v1.5.11.",
     "developerName": "Syoong-s",
     "category": "Developer Tools",
     "capabilities": [
-      "Selective knowledge routing",
-      "Pipeline architecture and stage mapping",
-      "Precise parameter selection and tuning",
-      "INI, CLI, and compile-time configuration",
-      "Docker and HPC runner generation",
-      "Lightweight direct HPC Slurm deployment",
-      "Standard/Lite branch awareness",
-      "Source-aware code modification guidance"
+      "Pipeline stage and dependency lookup",
+      "INI and header parameter lookup",
+      "Catalog and product interpretation",
+      "Source navigation and test selection",
+      "Docker and Slurm deployment"
     ],
     "defaultPrompt": [
-      "Use $CFQManual to work with Fourier Quad Pipeline Neo (C++) and load only the references needed for this task."
+      "Use $CFQManual to locate the relevant Fourier Quad C++ stage and check the settings for this task."
     ]
   }
 }

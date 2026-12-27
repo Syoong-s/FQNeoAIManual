@@ -1,140 +1,42 @@
 ---
 name: CFQManual
-description: Background manual for the current six-phase Fourier Quad Pipeline Neo (C++) (cpp_Standard, cpp_Lite, cpp_docker). Use for architecture, INI/CLI/build-time configuration, parameter tuning, production or direct-HPC deployment, debugging, and source changes. Route to the smallest relevant reference set and verify live source symbols before edits.
+description: Use for Fourier_Quad_Cpp (Fourier Quad Pipeline Neo) architecture, INI, CCD processing, PSF, shear, POFK, FD, deployment and edits. 适用于参数、掩膜、找源、选星和测光。
 ---
 
-# CFQManual — Fourier Quad Pipeline Neo (C++)
+# Fourier Quad C++ · v1.5.11
 
-Use this skill to understand, configure, run, deploy, debug, or modify a
-compatible C++ Fourier_Quad pipeline without loading the complete manual.
+Work in `cpp_Standard/`. `main.cpp` drives the MPI executable `Fourier_Quad_Pipe`. Use this map or one named page under `references/`. Check live settings before edits.
 
-## Core operating rule
+## Six phases
 
-**Route first, read second.** Select the minimum reference set below, then
-inspect the live checkout whenever it is available. The references describe the
-current contract, but source, tests, variant INI templates, and `--help` remain
-authoritative for a checkout that has moved ahead.
+`[process]` switches `run_process_<name>` default off. Find each phase in `src/process_<name>/`.
 
-## Pipeline identity
+- Once — `astrocat` tiles Gaia, `extcat` tiles external sources (`tiles.md`).
+- Per dataset — `init` extracts CCDs and writes lists (`init.md`) → `main` measures exposures → `rearr` partitions catalogs by sky (`rearr.md`) → `fd` tests shear against field distortion (`fd.md`, requires `ext_cat=1`).
 
-Both variants build `Fourier_Quad_Pipe`. The driver coordinates six phases in
-fixed order:
+## Inside main
 
-`process_astrocat → process_extcat → process_init → process_main → process_rearr → process_fd`
+`[lensing] process_stage` is a product of primes. Stages run in order. Supply upstream products for skipped stages. Entries are `.cpp` files in `src/process_main/`.
 
-The two catalog-producing phases run once; the other enabled phases run once per
-dataset. `process_main` contains nine prime-gated numerical stages.
-`cpp_Standard` retains optional scientific branches. `cpp_Lite` fixes one
-production path and physically removes alternate branches, including the
-Standard-only Stage-1/3/5 compatibility selectors added in Pipeline v1.5.8;
-its ordinary compiled defaults are centralized in `Initialize.hpp`.
+| Stage | Prime | Work → product | C++ entry | Page |
+|---|---|---|---|---|
+| 1 | 2 | Sky, mask, Gaia matches → Norm | PreProcess | sky.md |
+| 2 | 3 | Astrometry → Head | Astrometry | sky.md |
+| 3 | 5 | Detect → sources, sky stamps, star candidates | SourceExtractor | sources.md |
+| 4 | 7 | Candidate FFT → star power | FourierTransformSt1 | psf.md |
+| 5 | 11 | Select stars → StarInfo, PSF | PSFModel | psf.md |
+| 6 | 13 | Source FFT → source power | FourierTransformSt2 | shear.md |
+| 7 | 17 | PSF-corrected shear → 24 fields | ShearMeasurement | shear.md |
+| 8 | 19 | Optional photometry from 3 + 5 | POFKStage | pofk.md |
+| 9 | 23 | Exposure diagnostics → Chi2 | ExposureInfo | rows.md |
+| 10 | 29 | Combine 7 + 9 → `*_all.cat` | CatalogCombiner | rows.md |
 
-## Task router
+Default `340510170` skips 8. All ten `6469693230`. Stage 10 needs 9 in the same run (`667` together).
 
-| Task | Minimum references |
-|---|---|
-| Architecture, data flow, MPI model | `cpp-01-overview.md` |
-| Build, INI/CLI, phase combinations, local/MPI execution | `cpp-02-build-and-run.md` |
-| Locate or tune a parameter | `cpp-03-parameters.md` → one detailed parameter file |
-| Choose values from a desired outcome | `cpp-03d-tuning-guide.md` + one detailed parameter file |
-| Raw Gaia repartition/deduplication | `cpp-04-process-astrocat.md` + `cpp-03a-runtime-parameters.md` |
-| External source-catalog repartition/projection | `cpp-04-process-extcat.md` + `cpp-03a-runtime-parameters.md` |
-| Archive initialization / exposure lists / CCDNUM | `cpp-05-process-init.md` + `cpp-03a-runtime-parameters.md` |
-| `process_main` orchestration or stage dependency | `cpp-06-process-main.md` |
-| One numerical stage | `cpp-06-process-main.md` + exactly one `cpp-06-stage-*.md` |
-| Catalog rearrangement | `cpp-07-process-rearr.md` + `cpp-03c-rearr-fd-parameters.md` |
-| FD shear test | `cpp-08-process-fd.md` + `cpp-03c-rearr-fd-parameters.md` |
-| Standard/Lite choice or migration | `cpp-09-standard-vs-lite.md` |
-| Choose Docker/Apptainer/HPC deployment style | `cpp-10-deployment.md` |
-| Generate production Docker/HPC environment files | `cpp-10-runner-generation.md` + packaged template |
-| Generate one lightweight runnable Slurm job | `cpp-10-direct-hpc.md` + direct-HPC template(s) |
-| Modify/debug implementation | `cpp-11-code-modification.md` + affected phase/stage reference |
+## Settings and actions
 
-Load `cpp-01-overview.md` only when orientation is needed; do not make it a
-mandatory dependency of an already-localized task.
-
-## Configuration contract
-
-For run-selectable values, precedence is:
-
-`compiled defaults < --config INI < CLI`
-
-`main.cpp` resolves one `RuntimeConfig` on every rank, validates it, and freezes
-it in `RuntimeConfigStore` before phase dispatch. The INI sections are
-`[process]`, `[astrocat]`, `[extcat]`, `[init]`, and `[lensing]`. CLI does not
-cover every INI lensing field. Header-only numerical values still require a
-rebuild, and some values remain implementation-local (for example the current
-Stage-7 `PSFr_ratio=0.75f`). Lite rejects Standard-only lensing keys.
-
-Do not infer a setting's mutability from its namespace. Confirm whether it has
-a `RuntimeConfig` field and whether the desired interface is INI, CLI, or
-header-only.
-
-## Catalog and identity contract
-
-Initialization manifest schema 3 names both Science and DQ products by positive,
-unique physical FITS `CCDNUM`; downstream filenames and keyed products preserve
-that identity. Stage 7 writes 28 fields and Stage 9 adds `Chi2`, making a
-29-field process-main payload. With the default 18-field external prefix, a
-complete row is:
-
-`18 external + EXPO_NUM + ccD_NUM + 29 payload = 49 fields`
-
-Explicit external projection changes the prefix width, so downstream code must
-use the startup-resolved `PipelineCatalog::CatalogLayout`, not hard-coded
-absolute offsets. Older sequential-chip or 48-column products are incompatible.
-
-Required `process_main` inputs use collective fatal handling; rearrangement and
-FD have their own documented skip policies.
-
-## Numerical-stage router
-
-1. `cpp-06-stage-01-preprocess.md`
-2. `cpp-06-stage-02-astrometry.md`
-3. `cpp-06-stage-03-source.md`
-4. `cpp-06-stage-04-fft-stars.md`
-5. `cpp-06-stage-05-psf.md`
-6. `cpp-06-stage-06-fft-galaxies.md`
-7. `cpp-06-stage-07-shear.md`
-8. `cpp-06-stage-08-exposure.md`
-9. `cpp-06-stage-09-combine.md`
-
-`process_stage` uses primes `2,3,5,7,11,13,17,19,23`; a stage runs when the
-value is divisible by its prime. Stage 9 requires Stage 8.
-
-## Source-inspection policy
-
-1. Resolve `cpp_Standard` or `cpp_Lite`.
-2. Search for the exact symbol, function, test, or error text.
-3. Read declaration, implementation, direct call sites, schema consumers, and
-   focused tests as needed.
-4. For Lite, confirm that the requested branch still exists before proposing a
-   change.
-
-Do not invent a config symbol, assume a historical array limit, or hard-code a
-catalog offset merely because an older pipeline used it.
-
-## Parameter-adjustment response contract
-
-Return the exact variant/file/symbol, current live value, proposed value or
-bounded experiment, coupled invariants, runtime-versus-rebuild classification,
-and the smallest validation that can falsify the change. Prefer a scan over an
-unsupported single-number guess.
-
-## Deployment contract
-
-- Production/reusable/validated runner: use `cpp-10-runner-generation.md` and
-  preserve Bash arrays plus `srun --mpi=pmi2`.
-- Direct/lightweight/one-job Slurm: use `cpp-10-direct-hpc.md` and include only
-  required image, bind, compile, INI/CLI, and MPI plumbing.
-
-The image supplies the toolchain, not the pipeline source or run configuration.
-Bind the selected source tree and a readable INI when `--config` is used. Keep
-host and container paths distinct and do not fabricate site values.
-
-## Developer-change contract
-
-Use `cpp-11-code-modification.md`, inspect the live variant, rebuild after source
-or header changes, and validate the exercised branch. Current Makefiles expose
-only `all` and `clean`; focused `tests/*.cpp` programs require explicit
-compile/run commands rather than invented Make targets.
+- S3 detection uses INI `detection_sigma_type`. Noise stamps use header `NstampType`.
+- S5 star selection uses header `PsfGroupingType`. The model uses INI `psf_type`.
+- From the **skill directory** run `python3 scripts/lookup.py NstampType projected_sigma_tau` with your keys for defaults, location and conditions. Or use `--stages 3 4 5` and `--decode 667`. Read only the results. Without Python search matching lines in `references/parameters.tsv`.
+- Build, MPI, INI and restarts → `run.md`. The binary accepts only `--config PATH`.
+- Docker or Slurm → `deploy.md`. Code and tests → `develop.md`.
